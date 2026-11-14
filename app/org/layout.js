@@ -164,13 +164,28 @@ export default function OrgLayout({ children }) {
           >
             Sair do Sistema →
           </button>
-          {isMaster && (
-            <Link
-              href="/acessos"
-              className="flex items-center justify-center gap-2 px-4 py-1.5 text-blue-200 hover:text-white transition-colors font-semibold text-sm"
-            >
-              ← Portal de Acessos
-            </Link>
+          {(isMaster || isSupport || role === "ORGANIZADOR") && (
+            <div className="pt-2 border-t border-white/10 space-y-1">
+              <p className="text-blue-300 text-[10px] font-bold uppercase tracking-wider px-2">⚡ Setores da Festa</p>
+              <a
+                href="/pos"
+                className="flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10 rounded-xl transition-all"
+              >
+                <span>💳</span> Caixa / Vendas
+              </a>
+              <a
+                href="/bar"
+                className="flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10 rounded-xl transition-all"
+              >
+                <span>🍺</span> Bar / Barracas
+              </a>
+              <Link
+                href="/acessos"
+                className="flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-blue-200 hover:text-white hover:bg-white/10 rounded-xl transition-all"
+              >
+                <span>🔄</span> Portal de Acessos
+              </Link>
+            </div>
           )}
         </div>
       </aside>
@@ -199,6 +214,14 @@ export default function OrgLayout({ children }) {
               Sair
             </button>
           </div>
+          {(isMaster || isSupport || role === "ORGANIZADOR") && (
+            <div className="flex items-center gap-2 pt-2 border-t border-white/10 overflow-x-auto text-[11px] font-bold">
+              <span className="text-blue-300 text-[10px] uppercase shrink-0">⚡ Setores:</span>
+              <a href="/pos" className="bg-white/10 hover:bg-white/20 text-white px-2 py-1 rounded-lg shrink-0">💳 Caixa</a>
+              <a href="/bar" className="bg-white/10 hover:bg-white/20 text-white px-2 py-1 rounded-lg shrink-0">🍺 Bar</a>
+              <Link href="/acessos" className="bg-white/10 hover:bg-white/20 text-blue-200 px-2 py-1 rounded-lg shrink-0">🔄 Setores</Link>
+            </div>
+          )}
           {isMaster && eventos.length > 0 && (
             <div className="pt-2 border-t border-white/10">
               <select

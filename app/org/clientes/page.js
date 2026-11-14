@@ -35,6 +35,16 @@ export default function ClientesPage({ isMasterView = false }) {
   const [error, setError] = useState("");
   const [estornando, setEstornando] = useState(null);
 
+  // States para Edição de Dados do Cliente
+  const [clienteEdicao, setClienteEdicao] = useState(null);
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false);
+
+  // States para Estorno Parcial / Ajuste de Saldo
+  const [estornoModal, setEstornoModal] = useState(null);
+  const [valorAjuste, setValorAjuste] = useState("");
+  const [motivoAjuste, setMotivoAjuste] = useState("");
+  const [salvandoEstorno, setSalvandoEstorno] = useState(false);
+
   const [eventoId, setEventoId] = useState(() => (typeof window !== "undefined" && isMasterView ? localStorage.getItem("activeEventoId") || null : null));
   const [eventos, setEventos] = useState([]);
 
@@ -208,6 +218,83 @@ export default function ClientesPage({ isMasterView = false }) {
       alert("Erro: " + e.message);
     } finally {
       setEstornando(null);
+    }
+  };
+
+  // Salvar Edição de Dados do Cliente
+  const handleSalvarEdicao = async (e) => {
+    e.preventDefault();
+    if (!clienteEdicao?.nome?.trim()) {
+      alert("O nome do cliente é obrigatório.");
+      return;
+    }
+    setSalvandoEdicao(true);
+    try {
+      const res = await fetch("/api/clientes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clienteId: clienteEdicao.id,
+          nome: clienteEdicao.nome.trim(),
+          cpf: clienteEdicao.cpf ? clienteEdicao.cpf.replace(/\D/g, "") : "",
+          celular: clienteEdicao.celular ? clienteEdicao.celular.replace(/\D/g, "") : "",
+          email: clienteEdicao.email ? clienteEdicao.email.trim() : "",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao salvar alterações");
+      alert("Dados do cliente atualizados com sucesso!");
+      setClienteEdicao(null);
+      carregarClientes();
+    } catch (err) {
+      alert("Erro: " + err.message);
+    } finally {
+      setSalvandoEdicao(false);
+    }
+  };
+
+  // Executar Ajuste / Estorno Parcial de Saldo
+  const handleExecutarAjusteEstorno = async (e) => {
+    e.preventDefault();
+    const valNum = parseFloat(valorAjuste.replace(",", "."));
+    if (isNaN(valNum) || valNum <= 0) {
+      alert("Por favor, informe um valor válido para estorno/ajuste.");
+      return;
+    }
+    if (valNum > estornoModal.saldo) {
+      alert(`O valor de ajuste (R$ ${valNum.toFixed(2)}) não pode ser superior ao saldo atual (R$ ${estornoModal.saldo.toFixed(2)}).`);
+      return;
+    }
+
+    const confirmou = window.confirm(
+      `Confirma o ESTORNO PARCIAL de R$ ${valNum.toFixed(2).replace(".", ",")} do cliente "${estornoModal.nomeCliente}"?\n\n` +
+      `Saldo Atual: R$ ${estornoModal.saldo.toFixed(2).replace(".", ",")}\n` +
+      `Novo Saldo Restante: R$ ${(estornoModal.saldo - valNum).toFixed(2).replace(".", ",")}`
+    );
+    if (!confirmou) return;
+
+    setSalvandoEstorno(true);
+    try {
+      const res = await fetch("/api/org/clientes/estorno", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          codigo: estornoModal.codigo,
+          valor: valNum,
+          motivo: motivoAjuste.trim() || "Ajuste manual de saldo",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Falha ao processar estorno");
+      alert(`Ajuste de R$ ${valNum.toFixed(2).replace(".", ",")} concluído com sucesso!\nNovo saldo: R$ ${data.novoSaldo.toFixed(2).replace(".", ",")}`);
+      setEstornoModal(null);
+      setValorAjuste("");
+      setMotivoAjuste("");
+      carregarClientes();
+    } catch (err) {
+      alert("Erro: " + err.message);
+    } finally {
+      setSalvandoEstorno(false);
     }
   };
 
@@ -571,15 +658,50 @@ export default function ClientesPage({ isMasterView = false }) {
                       {c.status === "ENCERRADO" ? "⏸️ Desativado" : "● Ativo"}
                     </span>
 
-                    {(isMasterView || session?.user?.role === "MASTER") && c.saldo > 0 && (
-                      <button
-                        onClick={() => handleEstornar(c.codigo, c.saldo, c.cliente.nome)}
-                        disabled={estornando === c.codigo}
-                        className="bg-rose-500 hover:bg-rose-600 text-white font-bold text-[10px] px-2.5 py-1 rounded-lg transition-all shadow-sm disabled:opacity-50 cursor-pointer"
-                        title="Devolver e zerar saldo"
-                      >
-                        {estornando === c.codigo ? "..." : "Devolver"}
-                      </button>
+                    {/* Botão Editar Dados do Cliente (Master, Organizador, Suporte Operacional) */}
+                    <button
+                      onClick={() =>
+                        setClienteEdicao({
+                          id: c.cliente.id,
+                          nome: c.cliente.nome || "",
+                          cpf: c.cliente.cpf || "",
+                          celular: c.cliente.celular || "",
+                          email: c.cliente.email || "",
+                        })
+                      }
+                      className="bg-blue-50 hover:bg-blue-100 text-[#1D3461] border border-blue-200 font-black text-[10px] px-2.5 py-1 rounded-lg transition-all shadow-sm flex items-center gap-1 cursor-pointer"
+                      title="Editar dados cadastrais do cliente (Nome, CPF, Telefone)"
+                    >
+                      <span>✏️</span> Editar
+                    </button>
+
+                    {/* Botões de Estorno Parcial e Devolução Total (Master e Organizador) */}
+                    {(isMasterView || session?.user?.role === "MASTER" || session?.user?.role === "ORGANIZADOR") && c.saldo > 0 && (
+                      <>
+                        <button
+                          onClick={() => {
+                            setEstornoModal({
+                              codigo: c.codigo,
+                              saldo: c.saldo,
+                              nomeCliente: c.cliente.nome,
+                            });
+                            setValorAjuste("");
+                            setMotivoAjuste("");
+                          }}
+                          className="bg-amber-500 hover:bg-amber-600 text-white font-bold text-[10px] px-2.5 py-1 rounded-lg transition-all shadow-sm cursor-pointer"
+                          title="Ajuste / Estorno Parcial de Saldo (Editar valor a deduzir)"
+                        >
+                          ✏️ Ajustar Saldo
+                        </button>
+                        <button
+                          onClick={() => handleEstornar(c.codigo, c.saldo, c.cliente.nome)}
+                          disabled={estornando === c.codigo}
+                          className="bg-rose-500 hover:bg-rose-600 text-white font-bold text-[10px] px-2.5 py-1 rounded-lg transition-all shadow-sm disabled:opacity-50 cursor-pointer"
+                          title="Devolver e zerar saldo integral"
+                        >
+                          {estornando === c.codigo ? "..." : "Zerar"}
+                        </button>
+                      </>
                     )}
 
                     {/* Botão Desativar / Reativar */}
@@ -624,6 +746,179 @@ export default function ClientesPage({ isMasterView = false }) {
           )}
         </div>
       </div>
+
+      {/* MODAL DE EDIÇÃO DE CLIENTE */}
+      {clienteEdicao && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl">
+            <h3 className="text-xl font-black text-[#1D3461] mb-1 flex items-center gap-2">
+              <span>✏️</span> Editar Dados do Cliente
+            </h3>
+            <p className="text-gray-500 text-xs font-semibold mb-4">
+              Corrija eventuais erros de digitação de nome, CPF ou contato.
+            </p>
+
+            <form onSubmit={handleSalvarEdicao} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Nome Completo <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={clienteEdicao.nome}
+                  onChange={(e) =>
+                    setClienteEdicao({ ...clienteEdicao, nome: e.target.value })
+                  }
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-900 focus:outline-none focus:border-[#1D3461]"
+                  placeholder="Nome do cliente"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  CPF
+                </label>
+                <input
+                  type="text"
+                  value={clienteEdicao.cpf}
+                  onChange={(e) =>
+                    setClienteEdicao({ ...clienteEdicao, cpf: e.target.value })
+                  }
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-900 focus:outline-none focus:border-[#1D3461]"
+                  placeholder="000.000.000-00"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Celular / WhatsApp
+                </label>
+                <input
+                  type="text"
+                  value={clienteEdicao.celular}
+                  onChange={(e) =>
+                    setClienteEdicao({ ...clienteEdicao, celular: e.target.value })
+                  }
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-900 focus:outline-none focus:border-[#1D3461]"
+                  placeholder="(00) 00000-0000"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  E-mail (opcional)
+                </label>
+                <input
+                  type="email"
+                  value={clienteEdicao.email}
+                  onChange={(e) =>
+                    setClienteEdicao({ ...clienteEdicao, email: e.target.value })
+                  }
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-900 focus:outline-none focus:border-[#1D3461]"
+                  placeholder="cliente@exemplo.com"
+                />
+              </div>
+
+              <div className="flex gap-2.5 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setClienteEdicao(null)}
+                  disabled={salvandoEdicao}
+                  className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl transition-all text-xs cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoEdicao}
+                  className="flex-1 bg-[#1D3461] hover:bg-[#112244] text-white font-bold py-2.5 rounded-xl transition-all shadow-md text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {salvandoEdicao ? "Salvando..." : "Salvar Alterações"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE ESTORNO PARCIAL / AJUSTE DE SALDO */}
+      {estornoModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl">
+            <h3 className="text-xl font-black text-amber-700 mb-1 flex items-center gap-2">
+              <span>✏️</span> Ajuste / Estorno Parcial de Saldo
+            </h3>
+            <p className="text-gray-500 text-xs font-semibold mb-4">
+              Subtraia apenas um valor específico do cliente em caso de erro de digitação do caixa.
+            </p>
+
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4">
+              <p className="text-xs font-bold text-gray-600">Cliente:</p>
+              <p className="text-base font-black text-gray-900">{estornoModal.nomeCliente}</p>
+              <div className="flex justify-between items-center mt-2 pt-2 border-t border-amber-200/60">
+                <span className="text-xs text-gray-600 font-bold">Saldo Atual:</span>
+                <span className="text-lg font-black text-emerald-700">
+                  R$ {estornoModal.saldo.toFixed(2).replace(".", ",")}
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleExecutarAjusteEstorno} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Valor a Estornar / Subtrair (R$) <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={valorAjuste}
+                  onChange={(e) => setValorAjuste(e.target.value)}
+                  className="w-full bg-gray-50 border-2 border-gray-200 rounded-xl px-3 py-2.5 text-base font-black text-gray-900 focus:outline-none focus:border-amber-600 font-mono"
+                  placeholder="Ex: 30,00"
+                />
+                {parseFloat(valorAjuste.replace(",", ".")) > 0 && (
+                  <p className="text-[11px] font-bold text-emerald-600 mt-1">
+                    Novo saldo restante após estorno: R$ {Math.max(0, estornoModal.saldo - (parseFloat(valorAjuste.replace(",", ".")) || 0)).toFixed(2).replace(".", ",")}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Motivo do Ajuste (Opcional)
+                </label>
+                <input
+                  type="text"
+                  value={motivoAjuste}
+                  onChange={(e) => setMotivoAjuste(e.target.value)}
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-amber-600"
+                  placeholder="Ex: Caixa digitou R$ 80 em vez de 50"
+                />
+              </div>
+
+              <div className="flex gap-2.5 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEstornoModal(null)}
+                  disabled={salvandoEstorno}
+                  className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl transition-all text-xs cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoEstorno}
+                  className="flex-1 bg-amber-600 hover:bg-amber-700 text-white font-bold py-2.5 rounded-xl transition-all shadow-md text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {salvandoEstorno ? "Processando..." : "Confirmar Estorno"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { enviarSmsCartao } from '@/lib/sms';
 import { logSupportAction } from '@/lib/audit';
+import { normalizarTexto, normalizarDigitos, contemTexto, compararTextos } from '@/lib/normalize';
 
 // GET — busca por nome, CPF, celular ou código
 export async function GET(req) {
@@ -58,12 +59,13 @@ export async function GET(req) {
     });
 
     if (q.trim()) {
-      const queryLower = q.toLowerCase();
+      const queryNorm = normalizarTexto(q);
+      const queryDigits = normalizarDigitos(q);
       filtered = filtered.filter(c => {
-        const nomeMatch = c.cliente?.nome?.toLowerCase().includes(queryLower);
-        const cpfMatch = c.cliente?.cpf?.includes(queryLower);
-        const celularMatch = c.cliente?.celular?.includes(queryLower);
-        const codigoMatch = c.codigo?.toLowerCase().includes(queryLower);
+        const nomeMatch = contemTexto(c.cliente?.nome, queryNorm);
+        const cpfMatch = queryDigits && c.cliente?.cpf ? normalizarDigitos(c.cliente.cpf).includes(queryDigits) : false;
+        const celularMatch = queryDigits && c.cliente?.celular ? normalizarDigitos(c.cliente.celular).includes(queryDigits) : false;
+        const codigoMatch = contemTexto(c.codigo, queryNorm);
         return nomeMatch || cpfMatch || celularMatch || codigoMatch;
       });
     }
@@ -175,16 +177,12 @@ export async function POST(req) {
       cliente = await prisma.cliente.findFirst({ where: { celular: cleanCelular } });
     }
     if (!cliente && cleanNome) {
-      // Procura se já tem cliente com mesmo nome exato neste evento
-      const cartaoMesmoNome = await prisma.cartao.findFirst({
-        where: {
-          eventoId,
-          cliente: {
-            nome: { equals: cleanNome }
-          }
-        },
+      // Procura se já tem cliente com mesmo nome (insensível a acentos) neste evento
+      const cartoesEvento = await prisma.cartao.findMany({
+        where: { eventoId },
         include: { cliente: true }
       });
+      const cartaoMesmoNome = cartoesEvento.find(c => c.cliente?.nome && compararTextos(c.cliente.nome, cleanNome));
       if (cartaoMesmoNome?.cliente) {
         cliente = cartaoMesmoNome.cliente;
       }
@@ -343,6 +341,94 @@ export async function POST(req) {
     return NextResponse.json({ cartao, codigo }, { status: 201 });
   } catch (e) {
     console.error('[API Clientes] Erro:', e);
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+}
+
+
+// PATCH — Edição de dados do cliente (Correção de erros de digitação)
+// Apenas Master, Organizador e Suporte Operacional
+export async function PATCH(req) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session || !session.user) {
+      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
+    }
+
+    const { role, eventoId: sessionEventoId } = session.user;
+    if (!['MASTER', 'ORGANIZADOR', 'SUPORTE_OPERACIONAL', 'CLIENTE', 'SUPORTE'].includes(role)) {
+      return NextResponse.json({ error: 'Apenas Master, Organizador e Suporte Operacional podem editar dados de clientes.' }, { status: 403 });
+    }
+
+    const body = await req.json();
+    const { clienteId, nome, cpf, celular, email } = body;
+
+    if (!clienteId) {
+      return NextResponse.json({ error: 'ID do cliente é obrigatório.' }, { status: 400 });
+    }
+
+    const clienteExistente = await prisma.cliente.findUnique({
+      where: { id: clienteId },
+      include: {
+        cartoes: {
+          select: { eventoId: true, codigo: true }
+        }
+      }
+    });
+
+    if (!clienteExistente) {
+      return NextResponse.json({ error: 'Cliente não encontrado.' }, { status: 404 });
+    }
+
+    // Se for Organizador ou Suporte, valida se o cliente possui cartão no evento da sessão
+    if (role !== 'MASTER') {
+      const pertenceAoEvento = clienteExistente.cartoes.some(c => c.eventoId === sessionEventoId);
+      if (!pertenceAoEvento) {
+        return NextResponse.json({ error: 'Acesso negado: este cliente não pertence ao seu evento.' }, { status: 403 });
+      }
+    }
+
+    const cleanCpf = cpf ? cpf.replace(/\D/g, '') : null;
+    const cleanCelular = celular ? celular.replace(/\D/g, '') : null;
+    const cleanNome = (nome || '').trim();
+    const cleanEmail = email ? email.trim().toLowerCase() : null;
+
+    if (!cleanNome) {
+      return NextResponse.json({ error: 'Nome do cliente não pode ficar em branco.' }, { status: 400 });
+    }
+
+    // Checar duplicidade de CPF com outro cliente se foi alterado
+    if (cleanCpf && cleanCpf !== clienteExistente.cpf) {
+      const cpfEmUso = await prisma.cliente.findFirst({
+        where: { cpf: cleanCpf, id: { not: clienteId } }
+      });
+      if (cpfEmUso) {
+        return NextResponse.json({ error: `Este CPF já está cadastrado para o cliente "${cpfEmUso.nome}".` }, { status: 400 });
+      }
+    }
+
+    const clienteAtualizado = await prisma.cliente.update({
+      where: { id: clienteId },
+      data: {
+        nome: cleanNome,
+        cpf: cleanCpf,
+        celular: cleanCelular,
+        email: cleanEmail,
+      }
+    });
+
+    if (role === 'SUPORTE_OPERACIONAL') {
+      await logSupportAction({
+        session,
+        eventoId: sessionEventoId,
+        acao: 'EDITAR_CLIENTE',
+        detalhes: `Editou dados do cliente ${cleanNome} (CPF: ${cleanCpf || '—'}, Tel: ${cleanCelular || '—'})`,
+      });
+    }
+
+    return NextResponse.json({ success: true, cliente: clienteAtualizado });
+  } catch (e) {
+    console.error('[API Clientes PATCH] Erro:', e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }

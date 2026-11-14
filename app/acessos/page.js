@@ -26,8 +26,16 @@ const perfisMaster = [
   { roleKey: "OPERADOR_BAR", ...perfis.OPERADOR_BAR },
 ];
 
+const perfisOrganizador = [
+  { roleKey: "CAIXA", ...perfis.CAIXA },
+  { roleKey: "CAIXA_VOLANTE", ...perfis.CAIXA_VOLANTE },
+  { roleKey: "TESOURARIA", ...perfis.TESOURARIA },
+  { roleKey: "OPERADOR_BAR", ...perfis.OPERADOR_BAR },
+];
+
 const perfisSuporte = [
   { roleKey: "CAIXA", ...perfis.CAIXA },
+  { roleKey: "CAIXA_VOLANTE", ...perfis.CAIXA_VOLANTE },
   { roleKey: "TESOURARIA", ...perfis.TESOURARIA },
   { roleKey: "OPERADOR_BAR", ...perfis.OPERADOR_BAR },
 ];
@@ -68,9 +76,10 @@ export default function AcessosPage() {
   };
 
   const isMaster = role === "MASTER";
+  const isOrg = role === "ORGANIZADOR";
   const isSupport = role === "SUPORTE_OPERACIONAL" || role === "CLIENTE" || role === "SUPORTE";
-  const canSwitchSectors = isMaster || isSupport;
-  const listaAlternar = isMaster ? perfisMaster : isSupport ? perfisSuporte : [];
+  const canSwitchSectors = isMaster || isOrg || isSupport;
+  const listaAlternar = isMaster ? perfisMaster : isOrg ? perfisOrganizador : isSupport ? perfisSuporte : [];
 
   return (
     <div className="min-h-screen bg-gray-50 p-4 sm:p-6">
@@ -126,7 +135,7 @@ export default function AcessosPage() {
           {canSwitchSectors && listaAlternar.length > 0 && (
             <div className="pt-2">
               <p className="text-xs font-bold text-gray-400 uppercase tracking-widest px-2 mb-3">
-                {isMaster ? "Acesso Total aos Setores (Master)" : "Apoio aos Setores da Festa (Suporte Operacional)"}
+                {isMaster ? "Acesso Total aos Setores (Master)" : isOrg ? "Setores da Festa (Organizador / Produtor)" : "Apoio aos Setores da Festa (Suporte Operacional)"}
               </p>
               <div className="space-y-3">
                 {listaAlternar.map((p) => (

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
@@ -16,8 +16,9 @@ function formatarTel(v) {
 function PosHeader({ evento, session, voltarFn = null, tituloExtra = null, onNavegar, onSair }) {
   const role = session?.user?.role;
   const isMaster = role === "MASTER";
+  const isOrg = role === "ORGANIZADOR";
   const isSupport = role === "SUPORTE_OPERACIONAL" || role === "CLIENTE" || role === "SUPORTE";
-  const canSwitchSectors = isMaster || isSupport;
+  const canSwitchSectors = isMaster || isOrg || isSupport;
 
   return (
     <div className="p-3 sm:p-4 bg-[#152849] border-b border-white/10 flex flex-wrap items-center justify-between gap-2.5 sticky top-0 z-20 shadow-md mb-6 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6">
@@ -100,6 +101,12 @@ export default function PosApp() {
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
+
+  // Scanner de Cartão no Caixa (Recarga Rápida)
+  const [scannerPosAtivo, setScannerPosAtivo] = useState(false);
+  const [codigoManualPos, setCodigoManualPos] = useState("");
+  const scannerPosRef = useRef(null);
+  const html5QrPosRef = useRef(null);
 
   // Métodos de Pagamento Dinâmicos espelhados
   const [metodosPagamento, setMetodosPagamento] = useState([
@@ -328,6 +335,99 @@ export default function PosApp() {
       if (intervalId) clearInterval(intervalId);
     };
   }, [pixGerado, pixTxid, eventoId, valorRestante, metodoAtual, cartaoEncontrado]);
+
+  async function iniciarScannerPos() {
+    if (html5QrPosRef.current) return;
+    if (typeof window !== "undefined" && (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)) {
+      setErro("Acesso à câmera indisponível ou conexão não segura. Digite o código do cartão abaixo.");
+      return;
+    }
+    try {
+      const { Html5Qrcode } = await import("html5-qrcode");
+      const scanner = new Html5Qrcode("qr-reader-pos");
+      html5QrPosRef.current = scanner;
+      await scanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 220, height: 220 } },
+        (texto) => {
+          pararScannerPos();
+          processarQRPos(texto);
+        }
+      );
+    } catch (e) {
+      console.error(e);
+      setErro("Câmera indisponível. Digite o código do cartão abaixo.");
+    }
+  }
+
+  async function pararScannerPos() {
+    if (html5QrPosRef.current) {
+      try {
+        await html5QrPosRef.current.stop();
+      } catch {}
+      html5QrPosRef.current = null;
+    }
+    setScannerPosAtivo(false);
+  }
+
+  async function processarQRPos(texto) {
+    if (!texto) return;
+    let codigo = texto.trim();
+    try {
+      const url = new URL(texto);
+      const partes = url.pathname.split("/");
+      codigo = partes[partes.length - 1].toUpperCase();
+    } catch {
+      codigo = texto.toUpperCase();
+    }
+
+    setCarregando(true);
+    setErro("");
+    try {
+      const res = await fetch(`/api/cartao/${codigo}?_t=${Date.now()}`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErro(data.error || "Cartão não encontrado.");
+        setCarregando(false);
+        return;
+      }
+
+      setCartaoEncontrado(data);
+      setCodigoCartao(data.codigo);
+      setNome(data.cliente?.nome || "");
+      setCelular(data.cliente?.celular || "");
+      setCpf(data.cliente?.cpf || "");
+      if (data.cliente?.creditCardToken) {
+        setSavedCardToken(data.cliente.creditCardToken);
+        setSavedCardBrand(data.cliente.creditCardBrand || "");
+        setSavedCardLastDigits(data.cliente.creditCardLastDigits || "");
+        setUsarCartaoSalvo(true);
+      } else {
+        setSavedCardToken("");
+        setSavedCardBrand("");
+        setSavedCardLastDigits("");
+        setUsarCartaoSalvo(false);
+      }
+      setPagamentos([]);
+      setCarregando(false);
+      await pararScannerPos();
+      setEtapa("valor");
+    } catch {
+      setErro("Erro de conexão ao buscar cartão.");
+      setCarregando(false);
+    }
+  }
+
+  useEffect(() => {
+    if (etapa === "scanner_pos") {
+      iniciarScannerPos();
+    } else {
+      pararScannerPos();
+    }
+    return () => {
+      pararScannerPos();
+    };
+  }, [etapa]);
 
   async function buscarCliente() {
     if (!eventoId) {
@@ -1059,6 +1159,93 @@ export default function PosApp() {
     </div>
   );
 
+  // ── Scanner POS (Recarga Rápida) ──
+  if (etapa === "scanner_pos") {
+    return (
+      <div className="min-h-screen bg-[#1D3461] flex flex-col p-4 sm:p-6">
+        <PosHeader
+          evento={evento}
+          session={session}
+          voltarFn={() => {
+            pararScannerPos();
+            setEtapa("inicio");
+          }}
+          onNavegar={navegarPara}
+          onSair={sairDoSistema}
+          tituloExtra="Bipar Cartão"
+        />
+
+        <div className="flex-1 flex flex-col items-center justify-center max-w-md mx-auto w-full">
+          <div className="w-full bg-white/10 p-5 rounded-3xl border border-white/10 text-center space-y-4">
+            <h2 className="text-xl sm:text-2xl font-black text-white">📷 Bipar QR Code do Cartão</h2>
+            <p className="text-blue-200 text-xs sm:text-sm font-semibold">
+              Aponte a câmera para o QR Code do cliente para recarregar direto
+            </p>
+
+            <div className="relative w-full aspect-square max-w-[280px] mx-auto bg-black/40 rounded-2xl overflow-hidden border-2 border-white/20 flex items-center justify-center">
+              <div id="qr-reader-pos" ref={scannerPosRef} className="w-full h-full" />
+              {carregando && (
+                <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center text-white font-bold text-sm">
+                  <span className="text-2xl animate-spin mb-2">⏳</span>
+                  Localizando cartão...
+                </div>
+              )}
+            </div>
+
+            {erro && (
+              <div className="bg-red-500/20 border border-red-500/30 text-red-200 p-3 rounded-xl text-xs font-bold">
+                ⚠️ {erro}
+              </div>
+            )}
+
+            {/* Fallback de digitação rápida do código */}
+            <div className="pt-2 border-t border-white/10">
+              <label className="block text-blue-200 text-xs font-bold uppercase mb-2">
+                Ou digite o código do cartão:
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={codigoManualPos}
+                  onChange={(e) => setCodigoManualPos(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && codigoManualPos.trim()) {
+                      processarQRPos(codigoManualPos.trim());
+                    }
+                  }}
+                  placeholder="Ex: ABC123"
+                  className="flex-1 bg-white text-gray-900 font-black text-center text-lg px-3 py-3 rounded-xl uppercase tracking-wider outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (codigoManualPos.trim()) {
+                      processarQRPos(codigoManualPos.trim());
+                    }
+                  }}
+                  className="bg-emerald-500 hover:bg-emerald-600 text-white font-black px-4 py-3 rounded-xl text-sm transition-all cursor-pointer"
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                pararScannerPos();
+                setEtapa("inicio");
+              }}
+              className="w-full bg-white/10 hover:bg-white/20 text-white font-bold py-3 rounded-xl text-sm transition-all cursor-pointer"
+            >
+              ← Cancelar
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ── Valor ──
   if (etapa === "valor") return (
     <div className="min-h-screen bg-[#1D3461] flex flex-col p-4 sm:p-6">
@@ -1204,6 +1391,19 @@ export default function PosApp() {
       )}
 
       <div className="flex-1 flex flex-col justify-center space-y-4">
+        <button
+          onClick={() => {
+            novoAtendimento();
+            setCodigoManualPos("");
+            setEtapa("scanner_pos");
+            setScannerPosAtivo(true);
+          }}
+          disabled={!eventoId}
+          className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xl sm:text-2xl py-7 sm:py-8 rounded-3xl shadow-2xl flex items-center justify-center gap-4 disabled:opacity-50 cursor-pointer transition-all"
+          style={{ minHeight: "76px" }}
+        >
+          <span className="text-3xl sm:text-4xl">📷</span> Bipar QR Code (Recarga Rápida)
+        </button>
         <button onClick={() => { novoAtendimento(); setEtapa("novo_cliente"); }} disabled={!eventoId} className="w-full bg-white text-[#1D3461] font-black text-xl sm:text-2xl py-7 sm:py-8 rounded-3xl shadow-2xl flex items-center justify-center gap-4 disabled:opacity-50 cursor-pointer" style={{minHeight:"76px"}}>
           <span className="text-3xl sm:text-4xl">👤</span> Novo Cliente
         </button>

@@ -1,4 +1,5 @@
 "use client";
+import QRCode from "qrcode";
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 
@@ -20,6 +21,8 @@ export default function OperadoresPage() {
   const [operadorEditando, setOperadorEditando] = useState(null);
   const [statusFiltro, setStatusFiltro] = useState("ativos"); // ativos | desativados | todos
   const [busca, setBusca] = useState("");
+  const [qrModalOp, setQrModalOp] = useState(null);
+  const [qrDataUrl, setQrDataUrl] = useState("");
 
   // Form states
   const [nome, setNome] = useState("");
@@ -70,6 +73,19 @@ export default function OperadoresPage() {
     setMostrarSenha(false);
     setRole("OPERADOR_BAR");
     setModalAberto(true);
+  };
+
+  const abrirQrLogin = async (op) => {
+    setQrModalOp(op);
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      const loginUrl = `${origin}/login?email=${encodeURIComponent(op.email)}&bar=1`;
+      const dataUrl = await QRCode.toDataURL(loginUrl, { width: 320, margin: 2 });
+      setQrDataUrl(dataUrl);
+    } catch (e) {
+      console.error(e);
+      alert("Erro ao gerar QR Code de login");
+    }
   };
 
   const abrirEditar = (op) => {
@@ -397,6 +413,16 @@ export default function OperadoresPage() {
                       <span>{op.ativo ? "⏸️" : "✅"}</span>
                       <span>{op.ativo ? "Desativar" : "Reativar"}</span>
                     </button>
+                    {((session?.user?.role === "MASTER" || session?.user?.role === "ORGANIZADOR") && op.ativo && op.role === "OPERADOR_BAR") && (
+                      <button
+                        onClick={() => abrirQrLogin(op)}
+                        className="font-bold text-[11px] px-2 py-1 rounded-lg transition-all bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 cursor-pointer whitespace-nowrap flex items-center gap-1 shadow-sm"
+                        title="Gerar QR Code de Login Rápido para a Barraca"
+                      >
+                        <span>📱</span>
+                        <span>QR Login</span>
+                      </button>
+                    )}
                     <button
                       onClick={() => abrirEditar(op)}
                       className="font-bold text-[11px] px-2 py-1 rounded-lg transition-all border border-gray-200 text-gray-700 hover:bg-gray-100 cursor-pointer whitespace-nowrap"
@@ -417,6 +443,62 @@ export default function OperadoresPage() {
           )}
         </div>
       </div>
+
+      {/* Modal QR Code de Login Rápido da Barraca */}
+      {qrModalOp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-sm w-full shadow-2xl text-center space-y-4 border border-gray-100">
+            <div className="w-14 h-14 bg-blue-100 text-blue-700 rounded-2xl flex items-center justify-center text-3xl mx-auto shadow-inner">
+              📱
+            </div>
+
+            <div>
+              <h3 className="text-xl font-black text-[#1D3461]">Login Rápido da Barraca</h3>
+              <p className="text-gray-500 text-xs font-semibold mt-1">
+                Aponte a câmera do celular para entrar direto
+              </p>
+            </div>
+
+            <div className="bg-blue-50/70 p-3.5 rounded-2xl border border-blue-100 text-left text-xs space-y-1">
+              <p className="font-bold text-gray-900">
+                <span className="text-gray-500 font-normal">Operador:</span> {qrModalOp.nome}
+              </p>
+              <p className="font-mono text-gray-700 truncate">
+                <span className="text-gray-500 font-sans font-normal">Login:</span> {qrModalOp.email}
+              </p>
+              <p className="font-bold text-blue-800">
+                <span className="text-gray-500 font-normal">Setor:</span> 🍺 Operador de Bar / Barraca
+              </p>
+            </div>
+
+            <div className="flex justify-center p-3 bg-white rounded-2xl border-2 border-dashed border-blue-200 shadow-sm">
+              {qrDataUrl ? (
+                <img src={qrDataUrl} alt="QR Code de Login" className="w-56 h-56 object-contain rounded-xl" />
+              ) : (
+                <div className="w-56 h-56 flex flex-col items-center justify-center text-gray-400 font-semibold text-xs">
+                  <span className="text-2xl animate-spin mb-2">⏳</span>
+                  Gerando QR Code...
+                </div>
+              )}
+            </div>
+
+            <p className="text-[11px] text-gray-500 font-medium leading-relaxed">
+              Ao ler o código, o celular abre a tela de login já com o e-mail preenchido, bastando digitar a senha da barraca.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => {
+                setQrModalOp(null);
+                setQrDataUrl("");
+              }}
+              className="w-full bg-[#1D3461] hover:bg-blue-900 text-white font-black text-sm py-3.5 rounded-2xl transition-all shadow-md cursor-pointer"
+            >
+              Fechar QR Code
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Modal: Novo/Editar Operador */}
       {modalAberto && (
