@@ -298,6 +298,36 @@ export default function ClientesPage({ isMasterView = false }) {
     }
   };
 
+  const handleExcluirCliente = async (cartaoId, nomeCliente = "", codigoCartao = "") => {
+    const confirmou = window.confirm(
+      `⚠️ CONFIRMAÇÃO DE EXCLUSÃO DEFINITIVA\n\n` +
+      `Você quer realmente EXCLUIR DEFINITIVAMENTE o cliente "${nomeCliente}" (Cartão ${codigoCartao})?\n\n` +
+      `• O cliente e o cartão serão removidos permanentemente da base de dados.\n` +
+      `• Todas as movimentações deste cartão serão limpas.\n\n` +
+      `Deseja realmente excluir em definitivo?`
+    );
+    if (!confirmou) return;
+
+    try {
+      const res = await fetch("/api/org/clientes/excluir", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cartaoId,
+          codigo: codigoCartao,
+          eventoId: eventoId || session?.user?.eventoId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao excluir cliente");
+
+      alert(data.message || `Cliente "${nomeCliente}" excluído com sucesso!`);
+      carregarClientes();
+    } catch (err) {
+      alert("Erro ao excluir cliente: " + err.message);
+    }
+  };
+
   const alterarStatusCartao = async (cartaoId, novoStatus, nomeCliente = "", codigoCartao = "") => {
     if (novoStatus === "CANCELADO") {
       if (isSupport) {
@@ -357,6 +387,7 @@ export default function ClientesPage({ isMasterView = false }) {
   const totalEncerrados = clientes.filter((c) => c.status === "ENCERRADO").length;
 
   const clientesFiltrados = clientes.filter((c) => {
+    if (c.status === "CANCELADO") return false;
     if (statusFiltro === "ativos") return c.status !== "ENCERRADO";
     if (statusFiltro === "desativados") return c.status === "ENCERRADO";
     return true;
@@ -727,18 +758,16 @@ export default function ClientesPage({ isMasterView = false }) {
                       </button>
                     )}
 
-                    {/* Botão Excluir Cliente — Proibido para Suporte Operacional */}
-                    {!isSupport && (
-                      <button
-                        onClick={() =>
-                          alterarStatusCartao(c.id, "CANCELADO", c.cliente.nome, c.codigo)
-                        }
-                        className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-black text-[10px] px-2.5 py-1 rounded-lg transition-all shadow-sm flex items-center gap-1 cursor-pointer"
-                        title="Cancelar/Excluir este cliente (mantém histórico nos relatórios)"
-                      >
-                        <span>🗑️</span> Excluir
-                      </button>
-                    )}
+                    {/* Botão Excluir Cliente Definitivo */}
+                    <button
+                      onClick={() =>
+                        handleExcluirCliente(c.id, c.cliente.nome, c.codigo)
+                      }
+                      className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-black text-[10px] px-2.5 py-1 rounded-lg transition-all shadow-sm flex items-center gap-1 cursor-pointer"
+                      title="Excluir este cliente definitivamente da base"
+                    >
+                      <span>🗑️</span> Excluir
+                    </button>
                   </div>
                 </div>
               </div>

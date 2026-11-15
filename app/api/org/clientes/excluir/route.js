@@ -1,3 +1,4 @@
+import { logSupportAction } from '@/lib/audit';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
@@ -74,6 +75,19 @@ export async function DELETE(req) {
         }
       }
     });
+
+    if (['SUPORTE_OPERACIONAL', 'CLIENTE', 'SUPORTE'].includes(role)) {
+      try {
+        await logSupportAction({
+          session,
+          eventoId: cartao.eventoId,
+          acao: 'EXCLUIR_CLIENTE_DEFINITIVO',
+          detalhes: `Exclusão definitiva do cartão ${cartao.codigo} (${cartao.cliente?.nome || 'Cliente'})`,
+        });
+      } catch (err) {
+        console.error('Erro ao registrar log de suporte:', err);
+      }
+    }
 
     return NextResponse.json({
       success: true,
