@@ -115,7 +115,6 @@ export async function PATCH(req, { params }) {
           updateData.mercadoPagoPublicKey = null;
           updateData.mercadoPagoAccessToken = null;
           updateData.mercadoPagoRefreshToken = null;
-          updateData.mercadoPagoUserId = null;
         }
       }
       if (body.gatewayActive !== 'NENHUM') {
@@ -130,7 +129,6 @@ export async function PATCH(req, { params }) {
         if (body.mercadoPagoPublicKey !== undefined) updateData.mercadoPagoPublicKey = body.mercadoPagoPublicKey;
         if (body.mercadoPagoAccessToken !== undefined) updateData.mercadoPagoAccessToken = body.mercadoPagoAccessToken;
         if (body.mercadoPagoRefreshToken !== undefined) updateData.mercadoPagoRefreshToken = body.mercadoPagoRefreshToken;
-        if (body.mercadoPagoUserId !== undefined) updateData.mercadoPagoUserId = body.mercadoPagoUserId;
       }
       if (body.permiteDevolucao !== undefined) updateData.permiteDevolucao = body.permiteDevolucao;
       if (body.permitirEdicaoGateway !== undefined) updateData.permitirEdicaoGateway = body.permitirEdicaoGateway;
