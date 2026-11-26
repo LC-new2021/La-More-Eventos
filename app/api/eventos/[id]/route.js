@@ -96,8 +96,12 @@ export async function PATCH(req, { params }) {
 
     // Configurações do Gateway — EXCLUSIVAS DO ACESSO MASTER
     if (session.user.role === 'MASTER') {
-      if (body.taxaMasterPercent !== undefined) {
-        updateData.taxaMasterPercent = parseFloat(body.taxaMasterPercent);
+      if (body.taxaMasterPercent !== undefined && body.taxaMasterPercent !== null && body.taxaMasterPercent !== '') {
+        const parsedTaxa = parseFloat(String(body.taxaMasterPercent).replace(',', '.'));
+        if (Number.isNaN(parsedTaxa) || parsedTaxa < 0) {
+          return NextResponse.json({ error: 'Percentual da taxa Master inválido.' }, { status: 400 });
+        }
+        updateData.taxaMasterPercent = parsedTaxa;
       }
       if (body.gatewayActive !== undefined) {
         updateData.gatewayActive = body.gatewayActive;

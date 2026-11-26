@@ -32,6 +32,8 @@ export default function MasterAuditoria() {
   const [dataInicio, setDataInicio] = useState('');
   const [dataFim, setDataFim] = useState('');
   const [busca, setBusca] = useState('');
+  const [paginaAtual, setPaginaAtual] = useState(1);
+  const ITENS_POR_PAGINA = 100;
 
   useEffect(() => {
     carregarEventos();
@@ -47,8 +49,13 @@ export default function MasterAuditoria() {
   }, [eventos]);
 
   useEffect(() => {
+    setPaginaAtual(1);
     carregarAuditoria();
   }, [eventoId, dataInicio, dataFim]);
+
+  useEffect(() => {
+    setPaginaAtual(1);
+  }, [abaTipo, busca]);
 
   const carregarEventos = async () => {
     try {
@@ -126,6 +133,13 @@ export default function MasterAuditoria() {
         tipo.includes(q)
       );
     });
+
+  const totalPaginas = Math.max(1, Math.ceil(logsFiltrados.length / ITENS_POR_PAGINA));
+  const paginaSegura = Math.min(paginaAtual, totalPaginas);
+  const logsPaginados = logsFiltrados.slice(
+    (paginaSegura - 1) * ITENS_POR_PAGINA,
+    paginaSegura * ITENS_POR_PAGINA
+  );
 
   const exportarXLSX = async () => {
     if (!logsFiltrados || logsFiltrados.length === 0) return;
@@ -376,8 +390,31 @@ export default function MasterAuditoria() {
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-          <div className="p-2.5 bg-gray-50/80 border-b border-gray-200 flex justify-between items-center text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-            <span>Listando {logsFiltrados.length} de {logs.length} movimentações</span>
+          <div className="p-2.5 bg-gray-50/80 border-b border-gray-200 flex flex-wrap justify-between items-center gap-2 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+            <span>
+              Listando {logsPaginados.length} de {logsFiltrados.length} filtradas ({logs.length} carregadas)
+            </span>
+            {totalPaginas > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setPaginaAtual(p => Math.max(1, p - 1))}
+                  disabled={paginaSegura <= 1}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 disabled:opacity-40 cursor-pointer"
+                >
+                  ← Anterior
+                </button>
+                <span className="text-[#1D3461] font-black">
+                  Página {paginaSegura} de {totalPaginas}
+                </span>
+                <button
+                  onClick={() => setPaginaAtual(p => Math.min(totalPaginas, p + 1))}
+                  disabled={paginaSegura >= totalPaginas}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 disabled:opacity-40 cursor-pointer"
+                >
+                  Próxima →
+                </button>
+              </div>
+            )}
           </div>
           <div className="overflow-x-auto max-h-[700px] overflow-y-auto">
             <table className="w-full text-left border-collapse table-fixed">
@@ -392,12 +429,12 @@ export default function MasterAuditoria() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 text-xs">
-                {logsFiltrados.length === 0 ? (
+                {logsPaginados.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="p-8 text-center text-gray-400 font-bold">Nenhum registro encontrado.</td>
                   </tr>
                 ) : (
-                  logsFiltrados.map((log) => (
+                  logsPaginados.map((log) => (
                     <tr key={log.id} className="hover:bg-gray-50/70 transition-colors">
                       <td className="py-2 px-3 text-gray-500 whitespace-nowrap">
                         <span className="font-semibold">{new Date(log.criadaEm).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}</span>{' '}

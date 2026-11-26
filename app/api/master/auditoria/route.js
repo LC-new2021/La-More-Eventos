@@ -40,10 +40,20 @@ export async function GET(req) {
     const [movimentacoes, eventos] = await Promise.all([
       prisma.movimentacao.findMany({
         where,
-        include: {
+        select: {
+          id: true,
+          tipo: true,
+          valor: true,
+          descricao: true,
+          gatewayStatus: true,
+          operadorNome: true,
+          criadaEm: true,
           cartao: {
-            include: {
-              cliente: true,
+            select: {
+              codigo: true,
+              cliente: {
+                select: { nome: true, cpf: true, celular: true },
+              },
               evento: { select: { id: true, nome: true } },
             },
           },
@@ -55,7 +65,7 @@ export async function GET(req) {
           },
         },
         orderBy: { criadaEm: 'desc' },
-        take: 20000,
+        take: 5000,
       }),
       prisma.evento.findMany({ select: { id: true, nome: true } }),
     ]);

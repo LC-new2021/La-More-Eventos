@@ -31,6 +31,7 @@ export default function MasterEventos() {
   // Modal states
   const [mostrarModal, setMostrarModal] = useState(false);
   const [eventoParaEditar, setEventoParaEditar] = useState(null);
+  const [modalError, setModalError] = useState('');
   
   // QR Code Modal State
   const [mostrarQrModal, setMostrarQrModal] = useState(false);
@@ -96,15 +97,17 @@ export default function MasterEventos() {
     setMpAccessToken('');
     setAsaasToken('');
     setBilheteriaEventoId('');
+    setModalError('');
     setMostrarModal(true);
   };
 
   const abrirEditar = (evt) => {
+    setModalError('');
     setEventoParaEditar(evt);
     setNome(evt.nome || '');
     setData(evt.data ? new Date(evt.data).toISOString().split('T')[0] : '');
     setLocal(evt.local || '');
-    setTaxa(evt.taxaMasterPercent?.toString() || '5.0');
+    setTaxa(evt.taxaMasterPercent !== undefined && evt.taxaMasterPercent !== null ? String(evt.taxaMasterPercent) : '5.0');
     setPermiteDevolucao(evt.permiteDevolucao || false);
     setPermitirEdicaoGateway(evt.permitirEdicaoGateway || false);
     setExibirAvisoSaldo(evt.exibirAvisoSaldo !== undefined ? evt.exibirAvisoSaldo : true);
@@ -147,6 +150,13 @@ export default function MasterEventos() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setModalError('');
+    const taxaNum = parseFloat(String(taxa).replace(',', '.'));
+    if (Number.isNaN(taxaNum) || taxaNum < 0) {
+      setModalError('Informe um percentual de taxa válido (ex: 5 ou 2.5).');
+      return;
+    }
+
     const acaoTexto = eventoParaEditar
       ? `Você quer realmente salvar as alterações do evento "${nome}"?`
       : `Você quer realmente criar o novo evento "${nome}"?`;
@@ -154,6 +164,7 @@ export default function MasterEventos() {
 
     setSalvando(true);
     setError('');
+    setSuccessMsg('');
 
     const url = eventoParaEditar ? `/api/eventos/${eventoParaEditar.id}` : '/api/eventos';
     const method = eventoParaEditar ? 'PATCH' : 'POST';
@@ -163,10 +174,10 @@ export default function MasterEventos() {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          nome,
+          nome: nome.trim(),
           data,
-          local,
-          taxaMasterPercent: parseFloat(taxa),
+          local: local.trim(),
+          taxaMasterPercent: taxaNum,
           permiteDevolucao,
           permitirEdicaoGateway,
           exibirAvisoSaldo,
@@ -184,9 +195,13 @@ export default function MasterEventos() {
         })
       });
       const result = await res.json();
-      if (result.error) {
-        setError(result.error);
+      if (!res.ok || result.error) {
+        const msg = result.error || 'Erro ao salvar alterações do evento';
+        setModalError(msg);
+        setError(msg);
       } else {
+        const nomeSalvo = nome.trim();
+        const eraEdicao = Boolean(eventoParaEditar);
         setNome('');
         setData('');
         setLocal('');
@@ -196,12 +211,16 @@ export default function MasterEventos() {
         setTipoChavePix('CPF');
         setTitularPix('');
         setCidadePix('BRASILIA');
+        setModalError('');
         setMostrarModal(false);
         setEventoParaEditar(null);
+        setSuccessMsg(eraEdicao ? `Alterações do evento "${nomeSalvo}" salvas com sucesso!` : `Evento "${nomeSalvo}" criado com sucesso!`);
         carregarEventos();
       }
     } catch (e) {
-      setError(eventoParaEditar ? 'Erro ao salvar alterações' : 'Erro ao criar evento');
+      const msg = eventoParaEditar ? 'Erro de conexão ao salvar alterações' : 'Erro de conexão ao criar evento';
+      setModalError(msg);
+      setError(msg);
     } finally {
       setSalvando(false);
     }
@@ -298,6 +317,38 @@ export default function MasterEventos() {
         setError('Erro de conexão ao limpar o evento');
         setLoading(false);
       }
+    }
+  };
+
+  const handleZerarSaldosEvento = async (evt) => {
+    const p = prompt(
+      `⚠️ LIMPEZA GERAL DE SALDO DOS CARTÕES (EXCLUSIVO MASTER)\n\n` +
+      `Evento: "${evt.nome}"\n` +
+      `Isso irá ZERAR em massa o saldo de todos os cartões deste evento que possuem crédito positivo, mantendo todos os clientes, cartões e relatórios intactos.\n\n` +
+      `Digite 'ZERAR' para confirmar:`
+    );
+    if (p !== 'ZERAR') return;
+
+    setLoading(true);
+    setError('');
+    setSuccessMsg('');
+    try {
+      const res = await fetch('/api/master/clientes/zerar-saldos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventoId: evt.id }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSuccessMsg(data.message);
+        carregarEventos();
+      } else {
+        setError(data.error || 'Erro ao zerar saldos do evento');
+        setLoading(false);
+      }
+    } catch (e) {
+      setError('Erro de conexão ao zerar saldos do evento');
+      setLoading(false);
     }
   };
 
@@ -508,6 +559,12 @@ export default function MasterEventos() {
                     📱 QR Code Auto-Cadastro
                   </button>
                   <button
+                    onClick={() => handleZerarSaldosEvento(evt)}
+                    className="w-full bg-amber-100 border border-amber-200 hover:bg-amber-600 hover:border-amber-600 text-amber-800 hover:text-white font-bold text-sm px-4 py-2 rounded-xl transition-all cursor-pointer"
+                  >
+                    💸 Zerar Saldos dos Cartões
+                  </button>
+                  <button
                     onClick={() => handleLimparEvento(evt.id)}
                     className="w-full bg-red-100 border border-red-200 hover:bg-red-600 hover:border-red-600 text-red-700 hover:text-white font-bold text-sm px-4 py-2 rounded-xl transition-all"
                   >
@@ -555,7 +612,8 @@ export default function MasterEventos() {
                   <label className="block text-gray-500 font-bold mb-1 text-sm">Taxa Master (%)</label>
                   <input
                     type="number"
-                    step="0.1"
+                    step="any"
+                    min="0"
                     required
                     value={taxa}
                     onChange={(e) => setTaxa(e.target.value)}
@@ -809,6 +867,12 @@ export default function MasterEventos() {
                   >
                     {eventoParaEditar.mercadoPagoUserId ? "Reconectar Conta" : "Conectar Conta do Produtor"}
                   </button>
+                </div>
+              )}
+
+              {modalError && (
+                <div className="bg-red-500/10 border-2 border-red-500/20 text-red-700 p-3 rounded-2xl text-xs font-bold">
+                  ⚠️ {modalError}
                 </div>
               )}
 

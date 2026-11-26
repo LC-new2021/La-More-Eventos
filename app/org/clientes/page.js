@@ -382,6 +382,38 @@ export default function ClientesPage({ isMasterView = false }) {
     }
   };
 
+  const zerarTodosSaldosEvento = async () => {
+    if (!eventoId) {
+      alert("Selecione um evento primeiro.");
+      return;
+    }
+    const qtdComSaldo = clientes.filter((c) => Number(c.saldo || 0) > 0).length;
+    if (qtdComSaldo === 0) {
+      alert("Não há nenhum cartão com saldo positivo neste evento.");
+      return;
+    }
+    const p = prompt(
+      `⚠️ LIMPEZA GERAL DE SALDO (EXCLUSIVO MASTER)\n\n` +
+      `Isso irá ZERAR o saldo de TODOS os ${qtdComSaldo} cartões com crédito neste evento (Total em aberto: R$ ${totalSaldo.toFixed(2).replace(".", ",")}), registrando cada baixa na auditoria.\n\n` +
+      `Digite exatamente 'ZERAR' para confirmar:`
+    );
+    if (p !== "ZERAR") return;
+
+    try {
+      const res = await fetch("/api/master/clientes/zerar-saldos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventoId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao zerar saldos");
+      alert(data.message || "Saldos zerados com sucesso!");
+      carregarClientes();
+    } catch (e) {
+      alert("Erro: " + e.message);
+    }
+  };
+
   const totalSaldo = clientes.reduce((acc, c) => acc + (c.saldo || 0), 0);
   const totalAtivos = clientes.filter((c) => c.status !== "ENCERRADO").length;
   const totalEncerrados = clientes.filter((c) => c.status === "ENCERRADO").length;
@@ -441,6 +473,15 @@ export default function ClientesPage({ isMasterView = false }) {
               >
                 <span>🔒</span> Desativar Todos
               </button>
+              {session?.user?.role === "MASTER" && (
+                <button
+                  onClick={zerarTodosSaldosEvento}
+                  className="bg-rose-700 hover:bg-rose-800 text-white font-black text-sm px-4 py-3 rounded-xl transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  title="Zerar em massa o saldo de todos os cartões deste evento (Exclusivo Master)"
+                >
+                  <span>💸</span> Zerar Todos os Saldos
+                </button>
+              )}
             </>
           )}
           <button
