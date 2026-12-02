@@ -1,11 +1,14 @@
 "use client";
 import { useEffect, useState } from 'react';
+import { useSession } from 'next-auth/react';
 
 export default function MasterUsuarios() {
+  const { data: session } = useSession();
   const [usuarios, setUsuarios] = useState([]);
   const [eventos, setEventos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [sucesso, setSucesso] = useState('');
 
   // Form states
   const [nome, setNome] = useState('');
@@ -103,7 +106,15 @@ export default function MasterUsuarios() {
     setPagbankToken(user.pagbankToken || '');
     setPagbankKey(user.pagbankKey || '');
     setStoneToken(user.stoneToken || '');
+    setError('');
     setMostrarModal(true);
+  };
+
+  const isUsuarioLogado = (user) => {
+    if (!user || !session?.user) return false;
+    if (session.user.id && user.id === session.user.id) return true;
+    if (session.user.email && user.email && user.email.toLowerCase() === session.user.email.toLowerCase()) return true;
+    return false;
   };
 
   const handleSubmit = async (e) => {
@@ -113,20 +124,16 @@ export default function MasterUsuarios() {
       : `Você quer realmente incluir o usuário "${nome.trim()}" (${role}) no sistema?`;
 
     let targetEventoId = eventoId;
-    if (role !== 'MASTER' && !targetEventoId) {
-      if (eventos.length > 0) {
-        targetEventoId = eventos[0].id;
-        setEventoId(eventos[0].id);
-      } else {
-        alert('⚠️ Por favor, selecione obrigatoriamente o Evento Vinculado para este usuário.');
-        return;
-      }
+    if (role !== 'MASTER' && !targetEventoId && eventos.length > 0) {
+      targetEventoId = eventos[0].id;
+      setEventoId(eventos[0].id);
     }
 
     if (!window.confirm(msgConfirm)) return;
 
     setSalvando(true);
     setError('');
+    setSucesso('');
 
     const payload = {
       nome: nome.trim(),
@@ -146,7 +153,7 @@ export default function MasterUsuarios() {
       stoneToken
     };
 
-    if (senha) {
+    if (senha && senha.trim()) {
       payload.senha = senha.trim();
     }
 
@@ -162,6 +169,11 @@ export default function MasterUsuarios() {
       const data = await res.json();
       if (res.ok) {
         setMostrarModal(false);
+        setSucesso(
+          usuarioParaEditar
+            ? `Dados${senha && senha.trim() ? ' e senha' : ''} de "${nome.trim()}" atualizados com sucesso!`
+            : `Usuário "${nome.trim()}" cadastrado com sucesso!`
+        );
         carregarDados();
       } else {
         setError(data.error || 'Erro ao salvar usuário');
@@ -174,12 +186,20 @@ export default function MasterUsuarios() {
   };
 
   const toggleAtivoUsuario = async (user) => {
+    if (isUsuarioLogado(user)) {
+      alert('Por segurança, você não pode desativar o seu próprio acesso Master logado.');
+      return;
+    }
+
     const novoStatus = user.ativo === false ? true : false;
     const acaoTexto = novoStatus
       ? `Você quer realmente REATIVAR o acesso do usuário "${user.nome}"?`
       : `Você quer realmente DESATIVAR o acesso do usuário "${user.nome}"?\n\nEle não conseguirá fazer login até ser reativado, mas todo o histórico e dados permanecerão salvos na aba Desativados.`;
 
     if (!window.confirm(acaoTexto)) return;
+
+    setError('');
+    setSucesso('');
 
     try {
       const res = await fetch(`/api/usuarios/${user.id}`, {
@@ -188,6 +208,11 @@ export default function MasterUsuarios() {
         body: JSON.stringify({ ativo: novoStatus })
       });
       if (res.ok) {
+        setSucesso(
+          novoStatus
+            ? `Acesso de "${user.nome}" reativado com sucesso!`
+            : `Acesso de "${user.nome}" desativado com sucesso.`
+        );
         carregarDados();
       } else {
         const data = await res.json();
@@ -371,7 +396,14 @@ export default function MasterUsuarios() {
         </div>
       )}
 
-      {error && (
+      {sucesso && (
+        <div className="bg-green-50 border border-green-200 text-green-800 p-3 rounded-xl mb-4 font-bold text-xs flex items-center justify-between gap-2">
+          <span>✅ {sucesso}</span>
+          <button type="button" onClick={() => setSucesso('')} className="text-green-700 hover:text-green-900 font-black cursor-pointer">✕</button>
+        </div>
+      )}
+
+      {error && !mostrarModal && (
         <div className="bg-red-500/10 border border-red-500/20 text-red-700 p-3 rounded-xl mb-4 font-bold text-xs flex items-center gap-2">
           <span>⚠️</span> {error}
         </div>
@@ -405,6 +437,7 @@ export default function MasterUsuarios() {
               <tbody className="divide-y divide-gray-100 text-xs">
                 {usuariosFiltrados.map((u) => {
                   const badge = getRoleBadge(u.role);
+                  const isSelf = isUsuarioLogado(u);
                   return (
                     <tr
                       key={u.id}
@@ -413,9 +446,16 @@ export default function MasterUsuarios() {
                       }`}
                     >
                       <td className="py-2 px-3">
-                        <p className="font-bold text-gray-900 truncate" title={u.nome}>
-                          {u.nome}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="font-bold text-gray-900 truncate" title={u.nome}>
+                            {u.nome}
+                          </p>
+                          {isSelf && (
+                            <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-black uppercase shrink-0">
+                              Você
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[10px] text-gray-400 truncate" title={`Criado por: ${u.criadoPorNome || 'Sistema'}`}>
                           por {u.criadoPorNome || 'Sistema'}
                         </p>
@@ -444,34 +484,45 @@ export default function MasterUsuarios() {
                       </td>
                       <td className="py-2 px-3 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => toggleAtivoUsuario(u)}
-                            className={`text-[11px] font-bold px-2 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                              u.ativo !== false
-                                ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                                : 'bg-green-600 text-white hover:bg-green-700'
-                            }`}
-                            title={u.ativo !== false ? 'Desativar usuário' : 'Reativar usuário'}
-                          >
-                            {u.ativo !== false ? '⏸️' : '✅'}
-                          </button>
+                          {!isSelf ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleAtivoUsuario(u)}
+                              className={`text-[11px] font-bold px-2 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                                u.ativo !== false
+                                  ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                                  : 'bg-green-600 text-white hover:bg-green-700'
+                              }`}
+                              title={u.ativo !== false ? 'Desativar usuário' : 'Reativar usuário'}
+                            >
+                              {u.ativo !== false ? '⏸️' : '✅'}
+                            </button>
+                          ) : (
+                            <span
+                              className="text-[10px] font-bold px-2 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 whitespace-nowrap shrink-0"
+                              title="Sua conta Master atual está protegida contra autodesativação"
+                            >
+                              🔒 Protegido
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => abrirEditar(u)}
                             className="text-[11px] font-bold px-2 py-1 rounded-lg transition-all border border-gray-200 text-gray-700 hover:bg-gray-100 cursor-pointer whitespace-nowrap shrink-0"
-                            title="Editar usuário"
+                            title="Editar usuário / alterar senha ou perfil"
                           >
                             ✏️
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleExcluir(u)}
-                            className="text-[11px] font-bold px-1.5 py-1 rounded-lg transition-all border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer whitespace-nowrap shrink-0"
-                            title="Excluir usuário"
-                          >
-                            🗑️
-                          </button>
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              onClick={() => handleExcluir(u)}
+                              className="text-[11px] font-bold px-1.5 py-1 rounded-lg transition-all border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer whitespace-nowrap shrink-0"
+                              title="Excluir usuário"
+                            >
+                              🗑️
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -485,6 +536,7 @@ export default function MasterUsuarios() {
           <div className="block md:hidden space-y-2.5">
             {usuariosFiltrados.map((u) => {
               const badge = getRoleBadge(u.role);
+              const isSelf = isUsuarioLogado(u);
               return (
                 <div
                   key={u.id}
@@ -494,7 +546,14 @@ export default function MasterUsuarios() {
                 >
                   <div className="flex items-start justify-between gap-2 mb-1.5">
                     <div className="min-w-0">
-                      <p className="font-bold text-gray-900 text-sm truncate">{u.nome}</p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="font-bold text-gray-900 text-sm truncate">{u.nome}</p>
+                        {isSelf && (
+                          <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-black uppercase shrink-0">
+                            Você
+                          </span>
+                        )}
+                      </div>
                       <p className="font-mono text-gray-500 text-xs truncate">{u.email}</p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -516,33 +575,41 @@ export default function MasterUsuarios() {
                     <span className="truncate max-w-[40%] text-right text-gray-400">por {u.criadoPorNome || 'Sistema'}</span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-gray-100">
-                    <button
-                      type="button"
-                      onClick={() => toggleAtivoUsuario(u)}
-                      className={`text-xs font-bold py-1.5 px-2 rounded-lg transition-all text-center flex items-center justify-center gap-1 cursor-pointer ${
-                        u.ativo !== false
-                          ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                          : 'bg-green-600 text-white hover:bg-green-700'
-                      }`}
-                    >
-                      <span>{u.ativo !== false ? '⏸️' : '✅'}</span>
-                      <span>{u.ativo !== false ? 'Desativar' : 'Reativar'}</span>
-                    </button>
+                  <div className={`grid ${isSelf ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5 pt-1 border-t border-gray-100`}>
+                    {!isSelf ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleAtivoUsuario(u)}
+                        className={`text-xs font-bold py-1.5 px-2 rounded-lg transition-all text-center flex items-center justify-center gap-1 cursor-pointer ${
+                          u.ativo !== false
+                            ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                            : 'bg-green-600 text-white hover:bg-green-700'
+                        }`}
+                      >
+                        <span>{u.ativo !== false ? '⏸️' : '✅'}</span>
+                        <span>{u.ativo !== false ? 'Desativar' : 'Reativar'}</span>
+                      </button>
+                    ) : (
+                      <div className="text-[11px] font-bold py-1.5 px-2 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 text-center flex items-center justify-center gap-1">
+                        <span>🔒</span> Conta Atual
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => abrirEditar(u)}
                       className="text-xs font-bold py-1.5 px-2 rounded-lg transition-all border border-gray-200 text-gray-700 hover:bg-gray-100 text-center flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <span>✏️</span> Editar
+                      <span>✏️</span> Editar / Senha
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleExcluir(u)}
-                      className="text-xs font-bold py-1.5 px-2 rounded-lg transition-all border border-red-200 text-red-600 hover:bg-red-50 text-center flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      <span>🗑️</span> Excluir
-                    </button>
+                    {!isSelf && (
+                      <button
+                        type="button"
+                        onClick={() => handleExcluir(u)}
+                        className="text-xs font-bold py-1.5 px-2 rounded-lg transition-all border border-red-200 text-red-600 hover:bg-red-50 text-center flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <span>🗑️</span> Excluir
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -556,8 +623,13 @@ export default function MasterUsuarios() {
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl p-5 sm:p-6 max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in-95 duration-200 scrollbar-thin">
             <h3 className="text-xl font-black text-[#1D3461] mb-4 flex items-center gap-2 sticky top-0 bg-white pb-2 z-10 border-b border-gray-100">
-              <span>👥</span> {usuarioParaEditar ? 'Editar Usuário' : 'Novo Usuário'}
+              <span>👥</span> {usuarioParaEditar ? 'Editar Usuário / Senha' : 'Novo Usuário'}
             </h3>
+            {error && (
+              <div className="bg-red-500/10 border border-red-500/20 text-red-700 p-3 rounded-xl mb-3 font-bold text-xs flex items-center gap-2">
+                <span>⚠️</span> {error}
+              </div>
+            )}
             <form onSubmit={handleSubmit} autoComplete="off" className="space-y-3">
               {/* Decoy para impedir que o navegador/Chrome preencha automaticamente as credenciais salvas do usuário atual */}
               <input type="text" name="prevent_autofill_email" className="sr-only" tabIndex={-1} autoComplete="off" aria-hidden="true" />
@@ -586,17 +658,15 @@ export default function MasterUsuarios() {
                   spellCheck="false"
                   required
                   value={email}
-                  readOnly
-                  onFocus={(e) => { e.currentTarget.readOnly = false; }}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 focus:border-[#1D3461] focus:bg-white outline-none rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 placeholder-gray-400"
-                  placeholder="Ex: joao@lamore.com"
+                  placeholder="Ex: joao@grupolamore.com.br"
                 />
               </div>
 
               <div>
                 <label className="block text-gray-500 font-bold mb-1 text-xs">
-                  {usuarioParaEditar ? 'Senha (deixe em branco para manter a atual)' : 'Senha de Acesso'}
+                  {usuarioParaEditar ? 'Nova Senha (deixe em branco para manter a atual)' : 'Senha de Acesso'}
                 </label>
                 <div className="relative">
                   <input
@@ -606,11 +676,9 @@ export default function MasterUsuarios() {
                     autoComplete="new-password"
                     required={!usuarioParaEditar}
                     value={senha}
-                    readOnly
-                    onFocus={(e) => { e.currentTarget.readOnly = false; }}
                     onChange={(e) => setSenha(e.target.value)}
                     className="w-full bg-gray-50 border border-gray-200 focus:border-[#1D3461] focus:bg-white outline-none rounded-xl px-3 py-2 pr-10 text-xs font-semibold text-gray-900 placeholder-gray-400"
-                    placeholder="••••••••"
+                    placeholder={usuarioParaEditar ? 'Digite apenas se quiser alterar a senha' : '••••••••'}
                   />
                   <button
                     type="button"
@@ -628,8 +696,9 @@ export default function MasterUsuarios() {
                   <label className="block text-gray-500 font-bold mb-1 text-xs">Função / Perfil</label>
                   <select
                     value={role}
+                    disabled={usuarioParaEditar && isUsuarioLogado(usuarioParaEditar)}
                     onChange={(e) => setRole(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 focus:border-[#1D3461] focus:bg-white outline-none rounded-xl px-2.5 py-2 text-xs font-bold text-gray-900 cursor-pointer"
+                    className="w-full bg-gray-50 border border-gray-200 focus:border-[#1D3461] focus:bg-white outline-none rounded-xl px-2.5 py-2 text-xs font-bold text-gray-900 disabled:opacity-60 cursor-pointer"
                   >
                     <option value="OPERADOR_BAR">🍺 Operador de Bar</option>
                     <option value="CAIXA">💳 Caixa Fixo</option>
@@ -643,16 +712,16 @@ export default function MasterUsuarios() {
 
                 <div>
                   <label className="block text-gray-500 font-bold mb-1 text-xs">
-                    Evento Vinculado {role !== 'MASTER' && <span className="text-red-500">*</span>}
+                    Evento Vinculado {role !== 'MASTER' && eventos.length > 0 && <span className="text-red-500">*</span>}
                   </label>
                   <select
                     value={eventoId}
                     onChange={(e) => setEventoId(e.target.value)}
                     disabled={role === 'MASTER'}
-                    required={role !== 'MASTER'}
+                    required={role !== 'MASTER' && eventos.length > 0}
                     className="w-full bg-gray-50 border border-gray-200 focus:border-[#1D3461] focus:bg-white outline-none rounded-xl px-2.5 py-2 text-xs font-semibold text-gray-900 disabled:opacity-50 cursor-pointer"
                   >
-                    <option value="">{role === 'MASTER' ? 'Nenhum / Geral (Acesso Global)' : 'Selecione o Evento Vinculado (Obrigatório)...'}</option>
+                    <option value="">{role === 'MASTER' ? 'Nenhum / Geral (Acesso Global)' : (eventos.length > 0 ? 'Selecione o Evento Vinculado...' : 'Sem eventos cadastrados')}</option>
                     {eventos.map((evt) => (
                       <option key={evt.id} value={evt.id}>
                         {evt.nome}

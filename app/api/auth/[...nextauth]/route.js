@@ -61,20 +61,24 @@ export const authOptions = {
       if (user) {
         token.id = user.id;
         token.nome = user.nome;
+        token.email = user.email;
         token.role = user.role;
         token.eventoId = user.eventoId;
       } else if (token?.id) {
         try {
           const dbUser = await prisma.usuario.findUnique({
             where: { id: token.id },
-            select: { role: true, eventoId: true, nome: true },
+            select: { role: true, eventoId: true, nome: true, email: true, ativo: true },
           });
-          if (dbUser) {
+          if (!dbUser || !dbUser.ativo) {
+            token.role = 'DESATIVADO';
+          } else {
             let userRole = dbUser.role;
             if (userRole === 'CLIENTE' || userRole === 'SUPORTE') userRole = 'SUPORTE_OPERACIONAL';
             token.role = userRole;
             token.eventoId = dbUser.eventoId;
             token.nome = dbUser.nome;
+            token.email = dbUser.email;
           }
         } catch (e) {
           console.error("Erro ao sincronizar token JWT:", e);
@@ -88,6 +92,7 @@ export const authOptions = {
       if (token) {
         session.user.id = token.id;
         session.user.nome = token.nome;
+        session.user.email = token.email;
         session.user.role = token.role;
         session.user.eventoId = token.eventoId;
       }

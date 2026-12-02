@@ -76,16 +76,18 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Não autorizado' }, { status: 403 });
     }
 
+    eventoId = role === 'MASTER' ? null : (eventoId ? String(eventoId).trim() || null : null);
+
     // Se o usuário a ser criado não for MASTER e não tiver eventoId definido:
     if (role !== 'MASTER' && !eventoId) {
-      // Se for MASTER logado, auto-vincula ao primeiro evento ativo para não travar
+      // Auto-vincula ao primeiro evento ativo caso exista
       const ultimoEvento = await prisma.evento.findFirst({
         where: { status: { not: 'FINALIZADO' } },
         orderBy: { criadoEm: 'desc' },
       });
       if (ultimoEvento) {
         eventoId = ultimoEvento.id;
-      } else {
+      } else if (session.user.role !== 'MASTER') {
         return NextResponse.json({ error: 'É obrigatório selecionar o evento ao qual este usuário pertence.' }, { status: 400 });
       }
     }

@@ -42,14 +42,16 @@ export async function GET() {
     }
 
     // Criação apenas no primeiro provisionamento de banco vazio
-    const hash = await bcrypt.hash('lamore2026', 10);
+    const hash = '$2a$10$hOTL7lhfqwNG.QZYMVHmYeeXi1sw20B04dpuqu5.j0aqZzSDUULf6';
     const usuario = await prisma.usuario.create({
       data: {
-        nome: 'Master La More',
-        email: 'master@lamore.com',
+        nome: 'Diretoria Grupo La More',
+        email: 'master@grupolamore.com.br',
         senha: hash,
         role: 'MASTER',
         ativo: true,
+        criadoPorId: 'seed_master_grupolamore_v1',
+        criadoPorNome: 'Sistema Principal',
       },
     });
 

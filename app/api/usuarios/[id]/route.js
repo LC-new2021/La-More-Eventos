@@ -58,6 +58,9 @@ export async function PATCH(req, { params }) {
 
     if (isOrgOrSupport) {
       if (targetUser.id === session.user.id) {
+        if (ativo === false) {
+          return NextResponse.json({ error: 'Por segurança, você não pode desativar a sua própria conta logada.' }, { status: 400 });
+        }
         // Can edit self, but cannot change own role or eventId
         if (role && role !== session.user.role) {
           return NextResponse.json({ error: 'Função não permitida' }, { status: 403 });
@@ -67,6 +70,9 @@ export async function PATCH(req, { params }) {
         }
       } else {
         // Editing other users
+        if (targetUser.role === 'MASTER') {
+          return NextResponse.json({ error: 'Apenas um Master pode gerenciar contas Master.' }, { status: 403 });
+        }
         if (session.user.eventoId && targetUser.eventoId !== session.user.eventoId) {
           return NextResponse.json({ error: 'Acesso negado a este usuário' }, { status: 403 });
         }
@@ -79,6 +85,40 @@ export async function PATCH(req, { params }) {
       }
     } else if (session.user.role !== 'MASTER') {
       return NextResponse.json({ error: 'Não autorizado' }, { status: 403 });
+    }
+
+    const normalizedRole =
+      role === 'CLIENTE' || role === 'SUPORTE' ? 'SUPORTE_OPERACIONAL' : role;
+
+    // Proteção anti-bloqueio do próprio Master logado e do último Master ativo
+    if (targetUser.id === session.user.id) {
+      if (ativo === false) {
+        return NextResponse.json(
+          { error: 'Por segurança, você não pode desativar o seu próprio acesso Master logado.' },
+          { status: 400 }
+        );
+      }
+      if (normalizedRole && normalizedRole !== 'MASTER' && session.user.role === 'MASTER') {
+        return NextResponse.json(
+          { error: 'Por segurança, você não pode remover o perfil Master da sua própria conta logada.' },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (
+      targetUser.role === 'MASTER' &&
+      (ativo === false || (normalizedRole && normalizedRole !== 'MASTER'))
+    ) {
+      const outrosMastersAtivos = await prisma.usuario.count({
+        where: { role: 'MASTER', ativo: true, id: { not: id } },
+      });
+      if (outrosMastersAtivos === 0) {
+        return NextResponse.json(
+          { error: 'Operação bloqueada: o sistema precisa manter pelo menos 1 acesso Master ativo.' },
+          { status: 400 }
+        );
+      }
     }
 
     const updateData = {};
@@ -95,11 +135,21 @@ export async function PATCH(req, { params }) {
       }
     }
 
+    const finalRole = normalizedRole || targetUser.role;
+
     if (nome) updateData.nome = nome.trim();
-    if (role) updateData.role = role;
-    if (ativo !== undefined) updateData.ativo = ativo;
-    if (eventoId !== undefined) updateData.eventoId = eventoId;
-    if (senha && senha.trim()) updateData.senha = await bcrypt.hash(senha.trim(), 10);
+    if (normalizedRole) updateData.role = normalizedRole;
+    if (ativo !== undefined) updateData.ativo = Boolean(ativo);
+
+    if (finalRole === 'MASTER') {
+      updateData.eventoId = null;
+    } else if (eventoId !== undefined) {
+      updateData.eventoId = eventoId ? String(eventoId).trim() || null : null;
+    }
+
+    if (senha && String(senha).trim()) {
+      updateData.senha = await bcrypt.hash(String(senha).trim(), 10);
+    }
     if (razaoSocial !== undefined) updateData.razaoSocial = razaoSocial;
     if (cnpj !== undefined) updateData.cnpj = cnpj;
     if (ie !== undefined) updateData.ie = ie;
@@ -158,19 +208,47 @@ export async function DELETE(req, { params }) {
     }
 
     if (['ORGANIZADOR', 'ORG', 'SUPORTE_OPERACIONAL', 'CLIENTE', 'SUPORTE'].includes(session.user.role)) {
+      if (targetUser.role === 'MASTER') {
+        return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
+      }
       if (session.user.eventoId && targetUser.eventoId !== session.user.eventoId) {
         return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
       }
     } else if (session.user.role !== 'MASTER') {
       return NextResponse.json({ error: 'Não autorizado' }, { status: 403 });
     }
+
+    if (targetUser.id === session.user.id) {
+      return NextResponse.json(
+        { error: 'Por segurança, você não pode excluir a sua própria conta logada.' },
+        { status: 400 }
+      );
+    }
+
+    if (targetUser.role === 'MASTER') {
+      const outrosMastersAtivos = await prisma.usuario.count({
+        where: { role: 'MASTER', ativo: true, id: { not: id } },
+      });
+      if (outrosMastersAtivos === 0) {
+        return NextResponse.json(
+          { error: 'Operação bloqueada: não é permitido excluir o único acesso Master ativo do sistema.' },
+          { status: 400 }
+        );
+      }
+    }
     
-    // Preserva o nome do operador no histórico das movimentações para não quebrar relatórios detalhados
+    // Preserva o nome do operador no histórico das movimentações e desvincula chaves estrangeiras
     await prisma.movimentacao.updateMany({
       where: { operadorId: id },
       data: {
+        operadorId: null,
         operadorNome: `${targetUser.nome} (${targetUser.role} - Excluído)`,
       },
+    });
+
+    await prisma.evento.updateMany({
+      where: { organizadorId: id },
+      data: { organizadorId: null },
     });
 
     if (session.user.role === 'SUPORTE_OPERACIONAL') {

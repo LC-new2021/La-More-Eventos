@@ -402,17 +402,23 @@ export default function OperadoresPage() {
                     </div>
                   </div>
                   <div className="flex items-center justify-end gap-1 shrink-0 pt-1 sm:pt-0 border-t sm:border-0 border-gray-100">
-                    <button
-                      onClick={() => toggleAtivoOperador(op)}
-                      className={`font-bold text-[11px] px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                        op.ativo
-                          ? "bg-amber-100 text-amber-800 hover:bg-amber-200"
-                          : "bg-green-600 text-white hover:bg-green-700 shadow-sm"
-                      }`}
-                    >
-                      <span>{op.ativo ? "⏸️" : "✅"}</span>
-                      <span>{op.ativo ? "Desativar" : "Reativar"}</span>
-                    </button>
+                    {op.id !== session?.user?.id ? (
+                      <button
+                        onClick={() => toggleAtivoOperador(op)}
+                        className={`font-bold text-[11px] px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                          op.ativo
+                            ? "bg-amber-100 text-amber-800 hover:bg-amber-200"
+                            : "bg-green-600 text-white hover:bg-green-700 shadow-sm"
+                        }`}
+                      >
+                        <span>{op.ativo ? "⏸️" : "✅"}</span>
+                        <span>{op.ativo ? "Desativar" : "Reativar"}</span>
+                      </button>
+                    ) : (
+                      <span className="font-bold text-[10px] px-2 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 whitespace-nowrap">
+                        🔒 Você
+                      </span>
+                    )}
                     {((session?.user?.role === "MASTER" || session?.user?.role === "ORGANIZADOR") && op.ativo && op.role === "OPERADOR_BAR") && (
                       <button
                         onClick={() => abrirQrLogin(op)}
@@ -429,13 +435,15 @@ export default function OperadoresPage() {
                     >
                       ✏️ Editar
                     </button>
-                    <button
-                      onClick={() => handleExcluir(op)}
-                      className="font-bold text-[11px] px-1.5 py-1 rounded-lg transition-all border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer whitespace-nowrap"
-                      title="Excluir operador"
-                    >
-                      🗑️
-                    </button>
+                    {op.id !== session?.user?.id && (
+                      <button
+                        onClick={() => handleExcluir(op)}
+                        className="font-bold text-[11px] px-1.5 py-1 rounded-lg transition-all border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer whitespace-nowrap"
+                        title="Excluir operador"
+                      >
+                        🗑️
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -539,10 +547,8 @@ export default function OperadoresPage() {
                   spellCheck="false"
                   required
                   value={email}
-                  readOnly
-                  onFocus={(e) => { e.currentTarget.readOnly = false; }}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="operador@lamore.com"
+                  placeholder="operador@grupolamore.com.br"
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-[#1D3461]"
                 />
               </div>
@@ -559,10 +565,8 @@ export default function OperadoresPage() {
                     autoComplete="new-password"
                     required={!operadorEditando}
                     value={senha}
-                    readOnly
-                    onFocus={(e) => { e.currentTarget.readOnly = false; }}
                     onChange={(e) => setSenha(e.target.value)}
-                    placeholder="••••••••"
+                    placeholder={operadorEditando ? "Digite apenas se quiser alterar" : "••••••••"}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 pr-10 text-xs font-semibold text-gray-900 focus:outline-none focus:border-[#1D3461]"
                   />
                   <button
