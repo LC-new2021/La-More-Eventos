@@ -148,6 +148,14 @@ export default function OrgLayout({ children }) {
         </nav>
 
         <div className="p-4 border-t border-white/10 space-y-2">
+          <a
+            href="/lgpd#organizadores"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/30 text-teal-200 rounded-2xl font-bold text-xs transition-all"
+          >
+            🛡️ Conformidade &amp; Termo LGPD
+          </a>
           <div className="px-4 py-3 bg-blue-800/50 rounded-2xl">
             <p className="text-blue-300 text-xs font-black uppercase tracking-widest">Perfil</p>
             <p className="text-white font-bold text-base">
@@ -245,6 +253,21 @@ export default function OrgLayout({ children }) {
         </div>
 
         {children}
+
+        {/* Rodapé Institucional de Respaldo LGPD para Organizadores */}
+        <footer className="mt-10 pt-4 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-500">
+          <span>
+            🛡️ <strong>Respaldo Jurídico LGPD (Lei nº 13.709/2018):</strong> Os dados de clientes deste evento são de uso estrito e confidencial da operação.
+          </span>
+          <a
+            href="/lgpd#organizadores"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#1D3461] font-bold underline hover:text-blue-800 whitespace-nowrap"
+          >
+            Ler Termo de Responsabilidade LGPD →
+          </a>
+        </footer>
       </main>
 
       {/* Mobile Bottom Navigation Bar */}

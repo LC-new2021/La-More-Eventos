@@ -1071,6 +1071,17 @@ export default function CartaoClientPage() {
             * {textoAvisoSaldo}
           </p>
         )}
+        <p className="text-[11px] text-teal-200/80 font-semibold mt-2 px-2">
+          🔒 Dados e recargas protegidos conforme a{" "}
+          <a
+            href="/lgpd#cartao"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline text-teal-300 hover:text-white font-bold"
+          >
+            Lei Geral de Proteção de Dados — LGPD (Lei nº 13.709/2018) &amp; Termos de Uso
+          </a>
+        </p>
         {false ? (
           <p className="hidden">
             {null}

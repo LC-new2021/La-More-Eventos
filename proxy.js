@@ -6,7 +6,13 @@ export default async function proxy(req) {
   const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET || "lamore-eventos-secret-dev" });
   const { pathname } = req.nextUrl;
 
-  if (pathname.startsWith('/login') || pathname.startsWith('/api/auth') || pathname.startsWith('/cartao')) {
+  if (
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/cartao') ||
+    pathname.startsWith('/e/') ||
+    pathname.startsWith('/lgpd')
+  ) {
     return NextResponse.next();
   }
 

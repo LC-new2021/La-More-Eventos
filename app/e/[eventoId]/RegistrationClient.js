@@ -150,8 +150,17 @@ export default function RegistrationClient({ evento }) {
             </button>
           </form>
 
-          <p className="mt-6 text-center text-xs text-gray-400 font-medium">
-            Ao gerar seu cartão, você concorda com os termos de uso da plataforma La More.
+          <p className="mt-6 text-center text-xs text-gray-500 font-medium leading-relaxed">
+            Ao gerar seu cartão digital, você declara ciência e concorda com os{" "}
+            <a
+              href="/lgpd#cartao"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#1D3461] underline font-bold hover:text-blue-700"
+            >
+              Termos de Uso e Política de Privacidade (LGPD — Lei nº 13.709/2018)
+            </a>{" "}
+            da plataforma La More Eventos.
           </p>
         </div>
       </div>
