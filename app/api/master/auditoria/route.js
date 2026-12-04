@@ -51,6 +51,7 @@ export async function GET(req) {
           cartao: {
             select: {
               codigo: true,
+              saldo: true,
               cliente: {
                 select: { nome: true, cpf: true, celular: true },
               },

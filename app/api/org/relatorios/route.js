@@ -84,6 +84,60 @@ export async function GET(req) {
     const totalPedidos = movimentacoes.filter((m) => m.tipo === 'DEBITO').length;
     const ticketMedio = totalPedidos > 0 ? totalDebito / totalPedidos : 0;
 
+    // Helper de data em Brasília (YYYY-MM-DD e DD/MM/YYYY)
+    const getBRDateParts = (dt) => {
+      const d = new Date(dt);
+      const dataKey = d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }); // YYYY-MM-DD
+      const data = d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }); // DD/MM/YYYY
+      return { dataKey, data };
+    };
+
+    const classificarMetodo = (descricao) => {
+      const descLower = (descricao || '').toLowerCase();
+      if (descLower.includes('debito_offline') || descLower.includes('débito')) return 'Débito';
+      if (descLower.includes('credito_offline') || descLower.includes('crédito')) return 'Crédito';
+      if (descLower.includes('cartão') || descLower.includes('cartao') || descLower.includes('wallet')) return 'Cartão';
+      if (descLower.includes('dinheiro')) return 'Dinheiro';
+      if (descLower.includes('cortesia')) return 'Cortesia';
+      return 'Pix';
+    };
+
+    const diarioMap = {};
+    const ensureDia = (dataKey, data) => {
+      if (!diarioMap[dataKey]) {
+        diarioMap[dataKey] = {
+          dataKey,
+          data,
+          novosCartoes: 0,
+          qtdRecargas: 0,
+          totalRecarregado: 0,
+          pix: 0,
+          debito: 0,
+          credito: 0,
+          cartaoOnline: 0,
+          dinheiro: 0,
+          cortesia: 0,
+          qtdConsumos: 0,
+          totalConsumido: 0,
+          qtdEstornos: 0,
+          totalEstornado: 0,
+        };
+      }
+      return diarioMap[dataKey];
+    };
+
+    let novosCartoesPeriodo = 0;
+    const startBound = dataInicio ? new Date(`${dataInicio}T00:00:00-03:00`) : null;
+    const endBound = dataFim ? new Date(`${dataFim}T23:59:59.999-03:00`) : null;
+    cartoes.forEach((c) => {
+      const dt = new Date(c.criadoEm);
+      if (startBound && dt < startBound) return;
+      if (endBound && dt > endBound) return;
+      novosCartoesPeriodo++;
+      const { dataKey, data } = getBRDateParts(dt);
+      ensureDia(dataKey, data).novosCartoes += 1;
+    });
+
     // Aggregations
     const vendasPorGrupoMap = {};
     const recebimentosMap = { Pix: 0, Cartão: 0, Dinheiro: 0, Débito: 0, Crédito: 0, Cortesia: 0 };
@@ -112,7 +166,12 @@ export async function GET(req) {
     };
 
     movimentacoes.forEach((m) => {
+      const { dataKey, data } = getBRDateParts(m.criadaEm);
+      const diaObj = ensureDia(dataKey, data);
+
       if (m.tipo === 'DEBITO') {
+        diaObj.qtdConsumos += 1;
+        diaObj.totalConsumido += m.valor;
         const cat = m.produto?.grupo || 'Outros';
         if (!vendasPorGrupoMap[cat]) {
           vendasPorGrupoMap[cat] = { value: 0, qtd: 0 };
@@ -122,29 +181,32 @@ export async function GET(req) {
       }
 
       if (m.tipo === 'RECARGA') {
-        const descLower = (m.descricao || '').toLowerCase();
-        let metodo = 'Pix';
-
-        if (descLower.includes('debito_offline') || descLower.includes('débito')) {
-          metodo = 'Débito';
-        } else if (descLower.includes('credito_offline') || descLower.includes('crédito')) {
-          metodo = 'Crédito';
-        } else if (
-          descLower.includes('cartão') ||
-          descLower.includes('cartao') ||
-          descLower.includes('wallet')
-        ) {
-          metodo = 'Cartão';
-        } else if (descLower.includes('dinheiro')) {
-          metodo = 'Dinheiro';
-        } else if (descLower.includes('cortesia')) {
-          metodo = 'Cortesia';
-        }
+        const metodo = classificarMetodo(m.descricao);
+        diaObj.qtdRecargas += 1;
+        diaObj.totalRecarregado += m.valor;
+        if (metodo === 'Pix') diaObj.pix += m.valor;
+        else if (metodo === 'Débito') diaObj.debito += m.valor;
+        else if (metodo === 'Crédito') diaObj.credito += m.valor;
+        else if (metodo === 'Cartão') diaObj.cartaoOnline += m.valor;
+        else if (metodo === 'Dinheiro') diaObj.dinheiro += m.valor;
+        else if (metodo === 'Cortesia') diaObj.cortesia += m.valor;
 
         recebimentosMap[metodo] += m.valor;
         recebimentosQtd[metodo] += 1;
       }
+
+      if (m.tipo === 'ESTORNO') {
+        diaObj.qtdEstornos += 1;
+        diaObj.totalEstornado += m.valor;
+      }
     });
+
+    const resumoDiario = Object.values(diarioMap)
+      .map((d) => ({
+        ...d,
+        saldoLiquido: d.totalRecarregado - d.totalConsumido - d.totalEstornado,
+      }))
+      .sort((a, b) => a.dataKey.localeCompare(b.dataKey));
 
     const vendasPorGrupo = Object.keys(vendasPorGrupoMap).map((k) => ({
       name: k,
@@ -517,6 +579,7 @@ export async function GET(req) {
         totalEstorno,
         saldoEmAberto,
         totalCartoes,
+        novosCartoesPeriodo,
         totalPedidos,
         ticketMedio,
         totalCortesiasValor,
@@ -524,6 +587,7 @@ export async function GET(req) {
         totalCortesiasDevolvido,
         totalCortesiasCartoesQtd,
       },
+      resumoDiario,
       vendasPorGrupo,
       vendasPorProduto,
       vendasPorOperador,

@@ -59,46 +59,80 @@ export default function MasterFinanceiro() {
   const exportarXLSX = async () => {
     if (!financeiro) return;
     const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet("Financeiro");
-    
-    worksheet.columns = [
-      { header: "Evento", key: "evento", width: 30 },
-      { header: "Taxa La More (%)", key: "taxa", width: 20 },
-      { header: "Volume Processado (R$)", key: "volume", width: 25 },
-      { header: "Royalty (R$)", key: "royalty", width: 20 },
-      { header: "Status", key: "status", width: 15 },
-    ];
-    
-    financeiro.eventos.forEach(ev => {
-      worksheet.addRow({
-        evento: ev.nome,
-        taxa: `${ev.taxaMasterPercent}%`,
-        volume: ev.totalRecarregado.toFixed(2).replace('.', ','),
-        royalty: ev.totalTaxaMaster.toFixed(2).replace('.', ','),
-        status: ev.status
-      });
+    workbook.creator = "La More Eventos";
+    const ws = workbook.addWorksheet("Financeiro", { properties: { tabColor: { argb: "FF1D3461" } } });
+
+    ws.mergeCells("A1:E1");
+    const tCell = ws.getCell("A1");
+    tCell.value = "LA MORE EVENTOS — FINANCEIRO & ROYALTIES";
+    tCell.font = { name: "Calibri", size: 14, bold: true, color: { argb: "FFFFFFFF" } };
+    tCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1D3461" } };
+    tCell.alignment = { vertical: "middle", horizontal: "center" };
+    ws.getRow(1).height = 28;
+
+    ws.mergeCells("A2:E2");
+    const sCell = ws.getCell("A2");
+    sCell.value = `Período: ${dataInicio || "Início"} até ${dataFim || "Hoje"} | Gerado em: ${new Date().toLocaleString("pt-BR")}`;
+    sCell.font = { name: "Calibri", size: 10, italic: true, color: { argb: "FF334155" } };
+    sCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
+    sCell.alignment = { vertical: "middle", horizontal: "center" };
+
+    const headerRow = ws.getRow(4);
+    headerRow.values = ["Evento", "Taxa La More (%)", "Volume Processado (R$)", "Royalty (R$)", "Status"];
+    headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2B4C7E" } };
+    headerRow.alignment = { horizontal: "center", vertical: "middle" };
+    headerRow.height = 22;
+
+    financeiro.eventos.forEach((ev, idx) => {
+      const row = ws.addRow([
+        ev.nome,
+        Number(ev.taxaMasterPercent || 0) / 100,
+        Number(ev.totalRecarregado || 0),
+        Number(ev.totalTaxaMaster || 0),
+        ev.status,
+      ]);
+      if (idx % 2 === 0) row.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+      row.getCell(2).numFmt = "0.00%";
+      row.getCell(3).numFmt = '"R$ "#,##0.00';
+      row.getCell(4).numFmt = '"R$ "#,##0.00';
     });
 
-    // Add totals row
-    worksheet.addRow([]);
-    worksheet.addRow({
-      evento: "TOTAIS",
-      volume: financeiro.totalRecarregadoGlobal.toFixed(2).replace('.', ','),
-      royalty: financeiro.totalTaxaMasterGlobal.toFixed(2).replace('.', ',')
-    });
-    
-    worksheet.getRow(worksheet.rowCount).font = { bold: true };
+    const totRow = ws.addRow([
+      "TOTAIS GLOBAIS",
+      "",
+      Number(financeiro.totalRecarregadoGlobal || 0),
+      Number(financeiro.totalTaxaMasterGlobal || 0),
+      "",
+    ]);
+    totRow.font = { bold: true };
+    totRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
+    totRow.getCell(3).numFmt = '"R$ "#,##0.00';
+    totRow.getCell(4).numFmt = '"R$ "#,##0.00';
+
+    ws.columns = [{ width: 32 }, { width: 18 }, { width: 24 }, { width: 22 }, { width: 16 }];
 
     const buffer = await workbook.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-    saveAs(blob, "Relatorio_Financeiro.xlsx");
+    saveAs(blob, "LaMore_Relatorio_Financeiro.xlsx");
   };
 
   const exportarPDF = () => {
     if (!financeiro) return;
     const doc = new jsPDF("landscape");
-    doc.text("Relatório Financeiro e Royalties", 14, 15);
-    
+    const pageW = doc.internal.pageSize.getWidth();
+    doc.setFillColor(29, 52, 97);
+    doc.rect(0, 0, pageW, 26, "F");
+    doc.setFillColor(217, 119, 6);
+    doc.rect(0, 26, pageW, 1.5, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.text("LA MORE EVENTOS — FINANCEIRO & ROYALTIES", 14, 12);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.text(`Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"} | Gerado em: ${new Date().toLocaleString("pt-BR")}`, 14, 20);
+
     const tableData = financeiro.eventos.map(ev => [
       ev.nome,
       `${ev.taxaMasterPercent}%`,
@@ -108,7 +142,7 @@ export default function MasterFinanceiro() {
     ]);
 
     tableData.push([
-      "TOTAIS",
+      "TOTAIS GLOBAIS",
       "",
       `R$ ${financeiro.totalRecarregadoGlobal.toFixed(2).replace('.', ',')}`,
       `R$ ${financeiro.totalTaxaMasterGlobal.toFixed(2).replace('.', ',')}`,
@@ -118,14 +152,19 @@ export default function MasterFinanceiro() {
     autoTable(doc, {
       head: [["Evento", "Taxa (%)", "Volume Processado", "Royalty", "Status"]],
       body: tableData,
-      startY: 20,
+      startY: 32,
+      theme: "grid",
+      headStyles: { fillColor: [29, 52, 97], textColor: 255, fontSize: 9.5 },
+      bodyStyles: { fontSize: 9.5 },
+      alternateRowStyles: { fillColor: [243, 246, 251] },
       didParseCell: function(data) {
         if (data.row.index === tableData.length - 1) {
           data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [226, 232, 240];
         }
       }
     });
-    doc.save("Relatorio_Financeiro.pdf");
+    doc.save("LaMore_Relatorio_Financeiro.pdf");
   };
 
   return (

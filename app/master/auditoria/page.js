@@ -252,10 +252,29 @@ export default function MasterAuditoria() {
       startY: 25,
       head: [["Data/Hora", "Tipo", "Ação / Detalhes", "Cliente", "Cartão", "Operador", "Valor"]],
       body: rows,
-      theme: "striped",
-      headStyles: { fillColor: [29, 52, 97], textColor: 255, fontStyle: "bold" },
-      styles: { fontSize: 8, cellPadding: 2 },
+      theme: "grid",
+      headStyles: { fillColor: [29, 52, 97], textColor: 255, fontStyle: "bold", fontSize: 8 },
+      styles: { fontSize: 7.5, cellPadding: 2 },
+      columnStyles: {
+        0: { cellWidth: 28 },
+        1: { cellWidth: 24 },
+        2: { cellWidth: 85 },
+        3: { cellWidth: 45 },
+        4: { cellWidth: 26 },
+        5: { cellWidth: 38 },
+        6: { cellWidth: 24, halign: "right" },
+      },
+      alternateRowStyles: { fillColor: [243, 246, 251] },
     });
+
+    const pageCount = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= pageCount; i++) {
+      doc.setPage(i);
+      doc.setFontSize(8);
+      doc.setTextColor(120, 130, 145);
+      doc.text("La More Eventos • Auditoria & Rastreio", 14, 202);
+      doc.text(`Página ${i} de ${pageCount}`, 283, 202, { align: "right" });
+    }
 
     doc.save(`Auditoria_LaMore_${Date.now()}.pdf`);
   };

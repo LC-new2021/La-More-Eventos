@@ -93,6 +93,12 @@ export default function ClientesPage({ isMasterView = false }) {
       row.getCell(6).numFmt = '"R$ "#,##0.00';
     });
 
+    const totalSaldoXlsx = clientes.reduce((acc, c) => acc + Number(c.saldo || 0), 0);
+    const totRow = ws.addRow(["TOTAL", `${clientes.length} cartões`, "", "", "", totalSaldoXlsx, ""]);
+    totRow.font = { bold: true };
+    totRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
+    totRow.getCell(6).numFmt = '"R$ "#,##0.00';
+
     ws.columns = [
       { width: 15 },
       { width: 30 },
@@ -112,32 +118,55 @@ export default function ClientesPage({ isMasterView = false }) {
 
   function exportarClientesPDF() {
     const doc = new jsPDF();
-    doc.setFontSize(20);
-    doc.setTextColor(29, 52, 97);
-    doc.text("LA MORE EVENTOS", 14, 20);
-
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text(`Relatório de Cadastro de Clientes`, 14, 28);
-    doc.text(`Total: ${clientes.length} clientes cadastrados`, 14, 34);
+    doc.setFillColor(29, 52, 97);
+    doc.rect(0, 0, 210, 26, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.text("LA MORE EVENTOS", 14, 12);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    const evNome = eventos.find((e) => e.id === eventoId)?.nome || "Evento Ativo";
+    doc.text(`Cadastro de Clientes (${evNome}) | ${clientes.length} cartões`, 14, 20);
 
     const isMaster = isMasterView && session?.user?.role === "MASTER";
-    autoTable(doc, {
-      startY: 40,
-      head: [["Status", "Nome", "Código", "CPF", "Celular", "Saldo (R$)", "Cadastrado Por"]],
-      body: clientes.map((c) => [
+    const totalSaldoPdf = clientes.reduce((acc, c) => acc + Number(c.saldo || 0), 0);
+    const body = [
+      ...clientes.map((c) => [
         c.status === "ENCERRADO" ? "DESATIVADO" : "ATIVO",
         c.cliente.nome,
         c.codigo,
         isMaster ? c.cliente.cpf || "—" : maskCpf(c.cliente.cpf),
         isMaster ? c.cliente.celular || "—" : maskPhone(c.cliente.celular),
-        c.saldo.toFixed(2).replace(".", ","),
+        `R$ ${Number(c.saldo || 0).toFixed(2).replace(".", ",")}`,
         c.cadastradoPor || "Sistema",
       ]),
+      ["TOTAL", `${clientes.length} cartões`, "", "", "", `R$ ${totalSaldoPdf.toFixed(2).replace(".", ",")}`, ""],
+    ];
+
+    autoTable(doc, {
+      startY: 32,
+      head: [["Status", "Nome", "Código", "CPF", "Celular", "Saldo (R$)", "Cadastrado Por"]],
+      body,
       theme: "grid",
-      headStyles: { fillColor: [29, 52, 97], textColor: [255, 255, 255] },
-      styles: { fontSize: 8 },
+      headStyles: { fillColor: [29, 52, 97], textColor: [255, 255, 255], fontSize: 8 },
+      styles: { fontSize: 7.8 },
+      didParseCell: (data) => {
+        if (data.row.index === body.length - 1) {
+          data.cell.styles.fontStyle = "bold";
+          data.cell.styles.fillColor = [226, 232, 240];
+        }
+      },
     });
+
+    const pageCount = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= pageCount; i++) {
+      doc.setPage(i);
+      doc.setFontSize(8);
+      doc.setTextColor(120, 130, 145);
+      doc.text("La More Eventos • Cadastro de Clientes", 14, 289);
+      doc.text(`Página ${i} de ${pageCount}`, 196, 289, { align: "right" });
+    }
 
     doc.save(`LaMoreEventos_Cadastro_Clientes.pdf`);
   }

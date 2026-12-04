@@ -15,17 +15,17 @@ export async function GET(req) {
     const dataInicio = searchParams.get('dataInicio');
     const dataFim = searchParams.get('dataFim');
 
-    // Build query filters for movimentacoes
+    // Build query filters for movimentacoes (Horário de Brasília -03:00)
     const movFilters = { tipo: 'RECARGA' };
     if (dataInicio && dataFim) {
       movFilters.criadaEm = {
-        gte: new Date(`${dataInicio}T00:00:00.000Z`),
-        lte: new Date(`${dataFim}T23:59:59.999Z`)
+        gte: new Date(`${dataInicio}T00:00:00-03:00`),
+        lte: new Date(`${dataFim}T23:59:59.999-03:00`)
       };
     } else if (dataInicio) {
-      movFilters.criadaEm = { gte: new Date(`${dataInicio}T00:00:00.000Z`) };
+      movFilters.criadaEm = { gte: new Date(`${dataInicio}T00:00:00-03:00`) };
     } else if (dataFim) {
-      movFilters.criadaEm = { lte: new Date(`${dataFim}T23:59:59.999Z`) };
+      movFilters.criadaEm = { lte: new Date(`${dataFim}T23:59:59.999-03:00`) };
     }
 
     const eventosQuery = {

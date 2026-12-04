@@ -1,12 +1,24 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
-import ExcelJS from "exceljs";
-import { saveAs } from "file-saver";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { exportarPlanilhaProdutosMaster } from "@/lib/exportProdutosXlsx";
+import {
+  exportarDiaADiaXLSX,
+  exportarDiaADiaPDF,
+  exportarRecebimentosXLSX,
+  exportarRecebimentosPDF,
+  exportarGeralXLSX,
+  exportarGeralPDF,
+  exportarVendasXLSX,
+  exportarVendasPDF,
+  exportarProdutosXLSX,
+  exportarProdutosPDF,
+  exportarOperadoresXLSX,
+  exportarOperadoresPDF,
+  exportarCortesiasXLSX,
+  exportarCortesiasPDF,
+} from "@/lib/exportRelatorios";
 
 const COLORS_GRUPO = ["#1D3461", "#3B82F6", "#F59E0B", "#10B981", "#8B5CF6"];
 
@@ -115,6 +127,7 @@ export default function MasterRelatoriosPage() {
     vendasPorOperador = [],
     vendasPorHora,
     recebimentos,
+    resumoDiario = [],
     vendasMestre,
     cortesiasConsolidadas = [],
   } = data || {
@@ -125,6 +138,7 @@ export default function MasterRelatoriosPage() {
     vendasPorOperador: [],
     vendasPorHora: [],
     recebimentos: [],
+    resumoDiario: [],
     vendasMestre: [],
     cortesiasConsolidadas: []
   };
@@ -154,628 +168,47 @@ export default function MasterRelatoriosPage() {
            p.clienteCelular?.includes(q);
   });
 
-  // 1. Exportação EXCLUSIVA de Cortesias por Pessoa (PDF)
-  function exportarCortesiasPDF() {
-    const doc = new jsPDF();
-    doc.setFontSize(20);
-    doc.setTextColor(29, 52, 97);
-    doc.text("LA MORE EVENTOS", 14, 18);
-
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text("Relatório Consolidado de Cortesias por Pessoa", 14, 25);
-    doc.text(`Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"}`, 14, 31);
-
-    autoTable(doc, {
-      startY: 36,
-      head: [["Total Concedido", "Pessoas Beneficiadas", "Total Consumido", "Total Devolvido", "Saldo Restante"]],
-      body: [[
-        `R$ ${(summary.totalCortesiasValor || 0).toFixed(2).replace('.', ',')}`,
-        `${summary.totalCortesiasCartoesQtd || 0} pessoas`,
-        `R$ ${(summary.totalCortesiasConsumido || 0).toFixed(2).replace('.', ',')}`,
-        `R$ ${(summary.totalCortesiasDevolvido || 0).toFixed(2).replace('.', ',')}`,
-        `R$ ${Math.max(0, (summary.totalCortesiasValor || 0) - (summary.totalCortesiasConsumido || 0) - (summary.totalCortesiasDevolvido || 0)).toFixed(2).replace('.', ',')}`
-      ]],
-      theme: 'grid',
-      headStyles: { fillColor: [139, 92, 246], textColor: [255, 255, 255], fontStyle: 'bold' }
-    });
-
-    let currentY = doc.lastAutoTable.finalY + 10;
-
-    cortesiasConsolidadas.forEach((pessoa, idx) => {
-      if (currentY > 230) {
-        doc.addPage();
-        currentY = 20;
-      }
-
-      doc.setFontSize(11);
-      doc.setTextColor(29, 52, 97);
-      doc.setFont("helvetica", "bold");
-      doc.text(`${idx + 1}. ${pessoa.clienteNome} — Cartão: ${pessoa.cartaoCodigo}`, 14, currentY);
-
-      doc.setFontSize(9);
-      doc.setTextColor(80);
-      doc.setFont("helvetica", "normal");
-
-      let infoText = `Cortesia Concedida: R$ ${pessoa.totalCortesiaConcedida.toFixed(2).replace('.', ',')}`;
-      if (pessoa.totalRecargasPagas > 0) {
-        infoText += ` | Recarga Própria: R$ ${pessoa.totalRecargasPagas.toFixed(2).replace('.', ',')} (Total: R$ ${pessoa.totalCreditosCartao.toFixed(2).replace('.', ',')})`;
-      }
-      infoText += ` | Consumo: R$ ${pessoa.totalConsumido.toFixed(2).replace('.', ',')}`;
-      if (pessoa.totalDevolvido > 0) {
-        infoText += ` | Devolvido: R$ ${pessoa.totalDevolvido.toFixed(2).replace('.', ',')}`;
-      }
-      infoText += ` | Saldo Restante: R$ ${pessoa.saldoRestante.toFixed(2).replace('.', ',')}`;
-      doc.text(infoText, 14, currentY + 5);
-
-      if (pessoa.consumos && pessoa.consumos.length > 0) {
-        autoTable(doc, {
-          startY: currentY + 8,
-          head: [["Data/Hora", "Produto Consumido", "Categoria", "Ponto / Atendente", "Valor (R$)"]],
-          body: pessoa.consumos.map(c => [
-            `${c.data} ${c.hora}`,
-            c.produtoNome,
-            c.produtoGrupo,
-            c.operador,
-            `R$ ${c.valor.toFixed(2).replace('.', ',')}`
-          ]),
-          theme: 'striped',
-          headStyles: { fillColor: [29, 52, 97], textColor: [255, 255, 255], fontSize: 8 },
-          styles: { fontSize: 8 },
-          margin: { left: 14, right: 14 }
-        });
-        currentY = doc.lastAutoTable.finalY + 8;
-      } else {
-        doc.setFontSize(8);
-        doc.setTextColor(150);
-        doc.text("• Nenhum produto consumido por esta pessoa até o momento.", 16, currentY + 11);
-        currentY += 16;
-      }
-
-      if (pessoa.devolucoes && pessoa.devolucoes.length > 0) {
-        if (currentY > 250) {
-          doc.addPage();
-          currentY = 20;
-        }
-        autoTable(doc, {
-          startY: currentY,
-          head: [["Data/Hora Devolução", "Tipo / Motivo", "Operador", "Valor Estornado (R$)"]],
-          body: pessoa.devolucoes.map(d => [
-            `${d.data} ${d.hora}`,
-            d.descricao || 'Devolução de Saldo',
-            d.operador,
-            `R$ ${d.valor.toFixed(2).replace('.', ',')}`
-          ]),
-          theme: 'grid',
-          headStyles: { fillColor: [220, 38, 38], textColor: [255, 255, 255], fontSize: 8 },
-          styles: { fontSize: 8 },
-          margin: { left: 14, right: 14 }
-        });
-        currentY = doc.lastAutoTable.finalY + 10;
-      }
-    });
-
-    doc.save("LaMore_Relatorio_Cortesias_Por_Pessoa.pdf");
-  }
-
-  // 2. Exportação EXCLUSIVA de Cortesias por Pessoa (Excel)
-  async function exportarCortesiasXLSX() {
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = "La More Eventos";
-    workbook.created = new Date();
-
-    const wsPessoas = workbook.addWorksheet("Cortesias por Pessoa", { properties: { tabColor: { argb: 'FF8B5CF6' } } });
-    wsPessoas.mergeCells('A1:J2');
-    const titleCell = wsPessoas.getCell('A1');
-    titleCell.value = 'LA MORE EVENTOS - Relatório Consolidado de Cortesias por Pessoa';
-    titleCell.font = { name: 'Arial', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
-    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF8B5CF6' } };
-    titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
-
-    wsPessoas.getRow(4).values = [
-      "Cliente (Pessoa)",
-      "Código Cartão",
-      "CPF / Celular",
-      "Operador Principal",
-      "Cortesia Concedida (R$)",
-      "Recargas Próprias (R$)",
-      "Total Créditos no Cartão (R$)",
-      "Total Consumido (R$)",
-      "Total Devolvido (R$)",
-      "Saldo Restante (R$)"
-    ];
-    wsPessoas.getRow(4).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    wsPessoas.getRow(4).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D3461' } };
-
-    cortesiasConsolidadas.forEach((p, idx) => {
-      const row = wsPessoas.addRow([
-        p.clienteNome,
-        p.cartaoCodigo,
-        p.clienteCpf || p.clienteCelular || '—',
-        p.operadorPrincipal,
-        p.totalCortesiaConcedida,
-        p.totalRecargasPagas,
-        p.totalCreditosCartao,
-        p.totalConsumido,
-        p.totalDevolvido,
-        p.saldoRestante
-      ]);
-      if (idx % 2 === 0) row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
-      row.getCell(5).numFmt = '"R$ "#,##0.00';
-      row.getCell(6).numFmt = '"R$ "#,##0.00';
-      row.getCell(7).numFmt = '"R$ "#,##0.00';
-      row.getCell(8).numFmt = '"R$ "#,##0.00';
-      row.getCell(9).numFmt = '"R$ "#,##0.00';
-      row.getCell(10).numFmt = '"R$ "#,##0.00';
-    });
-
-    wsPessoas.columns = [
-      { width: 25 }, { width: 15 }, { width: 18 }, { width: 20 }, { width: 22 }, { width: 22 }, { width: 25 }, { width: 20 }, { width: 20 }, { width: 20 }
-    ];
-
-    const wsItens = workbook.addWorksheet("Itens Consumidos", { properties: { tabColor: { argb: 'FF059669' } } });
-    wsItens.getRow(1).values = ["Data", "Hora", "Cliente", "Código Cartão", "Produto Consumido", "Categoria", "Ponto / Atendente", "Valor Debitado (R$)"];
-    wsItens.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    wsItens.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
-
-    let totalItemIdx = 0;
-    cortesiasConsolidadas.forEach(p => {
-      p.consumos.forEach(item => {
-        const row = wsItens.addRow([
-          item.data,
-          item.hora,
-          p.clienteNome,
-          p.cartaoCodigo,
-          item.produtoNome,
-          item.produtoGrupo,
-          item.operador,
-          item.valor
-        ]);
-        if (totalItemIdx % 2 === 0) row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
-        row.getCell(8).numFmt = '"R$ "#,##0.00';
-        totalItemIdx++;
-      });
-    });
-
-    wsItens.columns = [
-      { width: 14 }, { width: 10 }, { width: 25 }, { width: 15 }, { width: 25 }, { width: 15 }, { width: 20 }, { width: 18 }
-    ];
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-    saveAs(blob, "LaMore_Relatorio_Cortesias_Por_Pessoa.xlsx");
-  }
-
-  // 3. Exportação de Vendas Gerais
-  async function exportarVendasXLSX() {
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = "La More Eventos";
-    workbook.created = new Date();
-
-    const ws = workbook.addWorksheet("Vendas Gerais", { properties: { tabColor: { argb: 'FF1D3461' } } });
-
-    ws.mergeCells('A1:H2');
-    const titleCell = ws.getCell('A1');
-    titleCell.value = 'LA MORE EVENTOS - Extrato Completo de Vendas Gerais';
-    titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
-    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D3461' } };
-    titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
-
-    ws.getCell('A3').value = `Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"} | Total de Movimentações: ${vendasMestre.length}`;
-    ws.getCell('A3').font = { italic: true, size: 10, color: { argb: 'FF4B5563' } };
-
-    const headerRow = ws.getRow(5);
-    headerRow.values = ["Data", "Hora", "Cliente", "Item / Ação / Produto", "Categoria", "Operador / Caixa", "Tipo", "Valor (R$)"];
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF3B82F6' } };
-
-    ws.columns = [
-      { key: "data", width: 14 },
-      { key: "hora", width: 10 },
-      { key: "cliente", width: 26 },
-      { key: "produto", width: 35 },
-      { key: "categoria", width: 18 },
-      { key: "operador", width: 24 },
-      { key: "tipo", width: 18 },
-      { key: "valor", width: 16 }
-    ];
-
-    vendasMestre.forEach((v, idx) => {
-      const row = ws.addRow({
-        data: v.data,
-        hora: v.hora,
-        cliente: v.cliente,
-        produto: v.produto,
-        categoria: v.categoria,
-        operador: v.operador,
-        tipo: v.pagto,
-        valor: v.valor
-      });
-
-      if (idx % 2 === 0) row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
-      row.getCell(8).numFmt = '"R$ "#,##0.00';
-    });
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-    saveAs(blob, "LaMore_Extrato_Vendas_Gerais.xlsx");
-  }
-
-  function exportarVendasPDF() {
-    const doc = new jsPDF("landscape");
-    doc.setFontSize(20);
-    doc.setTextColor(29, 52, 97);
-    doc.text("LA MORE EVENTOS", 14, 18);
-
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text("Extrato Completo de Vendas Gerais (Tabela)", 14, 25);
-    doc.text(`Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"} | Total: ${vendasMestre.length} transações`, 14, 31);
-
-    autoTable(doc, {
-      startY: 36,
-      head: [["Data", "Hora", "Cliente", "Item / Ação", "Categoria", "Operador", "Tipo", "Valor (R$)"]],
-      body: vendasMestre.map(v => [
-        v.data,
-        v.hora,
-        v.cliente,
-        v.produto,
-        v.categoria,
-        v.operador,
-        v.pagto,
-        `R$ ${v.valor.toFixed(2).replace('.', ',')}`
-      ]),
-      theme: 'striped',
-      headStyles: { fillColor: [29, 52, 97], textColor: [255, 255, 255], fontSize: 8 },
-      styles: { fontSize: 8 }
-    });
-
-    doc.save("LaMore_Extrato_Vendas_Gerais.pdf");
-  }
-
-  // 4. Exportação de Produtos (Excel & PDF)
-  async function exportarProdutosXLSX() {
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = "La More Eventos";
-    workbook.created = new Date();
-
-    const ws = workbook.addWorksheet("Relatório de Produtos", { properties: { tabColor: { argb: 'FFF59E0B' } } });
-
-    ws.mergeCells('A1:H2');
-    const titleCell = ws.getCell('A1');
-    titleCell.value = 'LA MORE EVENTOS - Relatório Detalhado de Vendas por Produto (Incluindo Ativos, Desativados e Excluídos)';
-    titleCell.font = { name: 'Arial', size: 15, bold: true, color: { argb: 'FFFFFFFF' } };
-    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D3461' } };
-    titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
-
-    ws.getCell('A3').value = `Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"} | Total de Produtos: ${vendasPorProduto.length}`;
-    ws.getCell('A3').font = { italic: true, size: 10, color: { argb: 'FF4B5563' } };
-
-    const headerRow = ws.getRow(5);
-    headerRow.values = ["Posição", "Status Atual", "Produto / Item", "Categoria", "Preço Unitário (R$)", "Transações (Bipadas)", "Unidades Físicas (Qtd Real)", "Faturamento Total (R$)"];
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF59E0B' } };
-
-    ws.columns = [
-      { key: "pos", width: 10 },
-      { key: "status", width: 16 },
-      { key: "nome", width: 32 },
-      { key: "grupo", width: 20 },
-      { key: "preco", width: 22 },
-      { key: "bipadas", width: 22 },
-      { key: "qtd", width: 26 },
-      { key: "valor", width: 22 }
-    ];
-
-    vendasPorProduto.forEach((p, idx) => {
-      const row = ws.addRow({
-        pos: `${idx + 1}º`,
-        status: p.statusProduto || 'ATIVO',
-        nome: p.name,
-        grupo: p.grupo || 'Geral',
-        preco: p.precoUnitario || 0,
-        bipadas: p.pedidos || p.qtd,
-        qtd: p.qtd,
-        valor: p.value
-      });
-
-      if (idx % 2 === 0) row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
-      row.getCell(5).numFmt = '"R$ "#,##0.00';
-      row.getCell(8).numFmt = '"R$ "#,##0.00';
-    });
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-    saveAs(blob, "LaMore_Relatorio_Produtos.xlsx");
-  }
-
-  function exportarProdutosPDF() {
-    const doc = new jsPDF("landscape");
-    doc.setFontSize(20);
-    doc.setTextColor(29, 52, 97);
-    doc.text("LA MORE EVENTOS", 14, 18);
-
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text("Relatório Detalhado de Vendas por Produto (Ativos, Desativados e Excluídos)", 14, 25);
-    doc.text(`Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"} | Total: ${vendasPorProduto.length} itens`, 14, 31);
-
-    autoTable(doc, {
-      startY: 36,
-      head: [["#", "Status", "Produto / Item", "Categoria", "Preço Unit.", "Transações", "Qtd Real Vendida", "Total Faturado"]],
-      body: vendasPorProduto.map((p, idx) => [
-        idx + 1,
-        p.statusProduto || 'ATIVO',
-        p.name,
-        p.grupo || 'Geral',
-        `R$ ${(p.precoUnitario || 0).toFixed(2).replace('.', ',')}`,
-        p.pedidos || p.qtd,
-        `${p.qtd} un`,
-        `R$ ${p.value.toFixed(2).replace('.', ',')}`
-      ]),
-      theme: 'grid',
-      headStyles: { fillColor: [245, 158, 11], textColor: [255, 255, 255], fontStyle: 'bold' }
-    });
-
-    doc.save("LaMore_Relatorio_Produtos.pdf");
-  }
-
-  // 4.5 Exportação de Operadores
-  async function exportarOperadoresXLSX() {
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = "La More Eventos";
-    workbook.created = new Date();
-    const ws = workbook.addWorksheet("Desempenho Operadores", { properties: { tabColor: { argb: 'FF1D3461' } } });
-
-    ws.mergeCells('A1:H2');
-    const titleCell = ws.getCell('A1');
-    titleCell.value = 'LA MORE EVENTOS - Relatório Detalhado de Operadores e Usuários (Ativos, Desativados e Excluídos)';
-    titleCell.font = { name: 'Arial', size: 15, bold: true, color: { argb: 'FFFFFFFF' } };
-    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D3461' } };
-    titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
-
-    const headerRow = ws.getRow(4);
-    headerRow.values = ["Status", "Operador / Usuário", "Função", "Qtd Recargas", "Total Recargas (R$)", "Qtd Vendas Bar", "Total Vendas Bar (R$)", "Total Estornos (R$)"];
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF3B82F6' } };
-
-    ws.columns = [
-      { width: 15 }, { width: 30 }, { width: 22 }, { width: 16 }, { width: 22 }, { width: 16 }, { width: 22 }, { width: 22 }
-    ];
-
-    vendasPorOperador.forEach((op, idx) => {
-      const row = ws.addRow([
-        op.status,
-        op.nome,
-        op.role,
-        op.qtdRecargas,
-        op.totalRecargas,
-        op.qtdVendasBar,
-        op.totalVendasBar,
-        op.totalEstornos
-      ]);
-      if (idx % 2 === 0) row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
-      row.getCell(5).numFmt = '"R$ "#,##0.00';
-      row.getCell(7).numFmt = '"R$ "#,##0.00';
-      row.getCell(8).numFmt = '"R$ "#,##0.00';
-    });
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-    saveAs(blob, "LaMore_Relatorio_Operadores.xlsx");
-  }
-
-  function exportarOperadoresPDF() {
-    const doc = new jsPDF("landscape");
-    doc.setFontSize(20);
-    doc.setTextColor(29, 52, 97);
-    doc.text("LA MORE EVENTOS", 14, 18);
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text("Relatório Detalhado de Operadores e Usuários (Ativos, Desativados e Excluídos)", 14, 25);
-
-    autoTable(doc, {
-      startY: 34,
-      head: [["Status", "Operador / Usuário", "Função", "Qtd Recargas", "Total Recargas", "Qtd Bar", "Total Vendas Bar", "Estornos"]],
-      body: vendasPorOperador.map((op) => [
-        op.status,
-        op.nome,
-        op.role,
-        op.qtdRecargas,
-        `R$ ${(op.totalRecargas || 0).toFixed(2).replace('.', ',')}`,
-        op.qtdVendasBar,
-        `R$ ${(op.totalVendasBar || 0).toFixed(2).replace('.', ',')}`,
-        `R$ ${(op.totalEstornos || 0).toFixed(2).replace('.', ',')}`
-      ]),
-      theme: 'grid',
-      headStyles: { fillColor: [29, 52, 97], textColor: [255, 255, 255] }
-    });
-    doc.save("LaMore_Relatorio_Operadores.pdf");
-  }
-
-  // 5. Exportação de Recebimentos (Excel & PDF)
-  async function exportarRecebimentosXLSX() {
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = "La More Eventos";
-    workbook.created = new Date();
-
-    const ws = workbook.addWorksheet("Recebimentos", { properties: { tabColor: { argb: 'FF3B82F6' } } });
-
-    ws.mergeCells('A1:D2');
-    const titleCell = ws.getCell('A1');
-    titleCell.value = 'LA MORE EVENTOS - Relatório de Recebimentos por Forma de Pagamento';
-    titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
-    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D3461' } };
-    titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
-
-    ws.getCell('A3').value = `Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"}`;
-    ws.getCell('A3').font = { italic: true, size: 10, color: { argb: 'FF4B5563' } };
-
-    const headerRow = ws.getRow(5);
-    headerRow.values = ["Forma de Pagamento", "Qtd Transações", "Faturamento Total (R$)", "% do Total"];
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF3B82F6' } };
-
-    ws.columns = [
-      { key: "forma", width: 28 },
-      { key: "qtd", width: 18 },
-      { key: "valor", width: 24 },
-      { key: "perc", width: 16 }
-    ];
-
-    recebimentos.forEach((r, idx) => {
-      const perc = summary.totalRecarregado > 0 ? (r.value / summary.totalRecarregado) * 100 : 0;
-      const row = ws.addRow({
-        forma: r.name,
-        qtd: r.qtd,
-        valor: r.value,
-        perc: `${perc.toFixed(1)}%`
-      });
-
-      if (idx % 2 === 0) row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
-      row.getCell(3).numFmt = '"R$ "#,##0.00';
-    });
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-    saveAs(blob, "LaMore_Relatorio_Recebimentos.xlsx");
-  }
-
-  function exportarRecebimentosPDF() {
-    const doc = new jsPDF();
-    doc.setFontSize(20);
-    doc.setTextColor(29, 52, 97);
-    doc.text("LA MORE EVENTOS", 14, 18);
-
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text("Relatório de Recebimentos por Forma de Pagamento", 14, 25);
-    doc.text(`Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"}`, 14, 31);
-
-    autoTable(doc, {
-      startY: 36,
-      head: [["Forma de Pagamento", "Qtd Transações", "Faturamento Total", "% do Total"]],
-      body: recebimentos.map(r => [
-        r.name,
-        r.qtd,
-        `R$ ${r.value.toFixed(2).replace('.', ',')}`,
-        `${summary.totalRecarregado > 0 ? ((r.value / summary.totalRecarregado) * 100).toFixed(1) : 0}%`
-      ]),
-      theme: 'grid',
-      headStyles: { fillColor: [59, 130, 246], textColor: [255, 255, 255], fontStyle: 'bold' }
-    });
-
-    doc.save("LaMore_Relatorio_Recebimentos.pdf");
-  }
-
-  // 6. Exportação Geral BI
-  async function exportarGeralXLSX() {
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = "La More Eventos";
-    workbook.created = new Date();
-
-    const ws = workbook.addWorksheet("Balanço Geral BI", { properties: { tabColor: { argb: 'FF10B981' } } });
-
-    ws.mergeCells('A1:D2');
-    const titleCell = ws.getCell('A1');
-    titleCell.value = 'LA MORE EVENTOS - Relatório Geral de Balanço (BI)';
-    titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
-    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D3461' } };
-    titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
-
-    ws.getCell('A3').value = `Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"}`;
-    ws.getCell('A3').font = { italic: true, size: 10, color: { argb: 'FF4B5563' } };
-
-    const headerRow = ws.getRow(5);
-    headerRow.values = ["Indicador Financeiro", "Valor (R$)", "Observação"];
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
-
-    ws.columns = [
-      { key: "indicador", width: 35 },
-      { key: "valor", width: 22 },
-      { key: "obs", width: 40 }
-    ];
-
-    const kpis = [
-      { indicador: "Total de Receitas (Recargas)", valor: summary.totalRecarregado, obs: "Total bruto injetado nos cartões de consumo" },
-      { indicador: "Total de Débitos (Consumo Bar / Food)", valor: summary.totalDebito, obs: "Total consumido pelos clientes nas barracas" },
-      { indicador: "Total de Devoluções (Estornos)", valor: summary.totalEstorno, obs: "Total devolvido em dinheiro/pix no caixa" },
-      { indicador: "Saldo em Aberto (Cartões)", valor: summary.saldoEmAberto, obs: "Crédito restante nos cartões emitidos" },
-      { indicador: "Total de Cartões Emitidos", valor: summary.totalCartoes, obs: "Quantidade de cartões físicos e digitais" },
-      { indicador: "Ticket Médio por Consumo", valor: summary.ticketMedio, obs: "Média de valor gasto por transação" }
-    ];
-
-    kpis.forEach((k, idx) => {
-      const row = ws.addRow({
-        indicador: k.indicador,
-        valor: k.valor,
-        obs: k.obs
-      });
-      if (idx % 2 === 0) row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
-      if (k.indicador !== "Total de Cartões Emitidos") {
-        row.getCell(2).numFmt = '"R$ "#,##0.00';
-      }
-    });
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-    saveAs(blob, "LaMore_Balanco_Geral_BI.xlsx");
-  }
-
-  function exportarGeralPDF() {
-    const doc = new jsPDF();
-    doc.setFontSize(20);
-    doc.setTextColor(29, 52, 97);
-    doc.text("LA MORE EVENTOS", 14, 18);
-
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text("Relatório Geral de Balanço (BI)", 14, 25);
-    doc.text(`Período: ${dataInicio || "Todo o período"} até ${dataFim || "Hoje"}`, 14, 31);
-
-    autoTable(doc, {
-      startY: 36,
-      head: [["Indicador Financeiro", "Valor", "Descrição"]],
-      body: [
-        ["Total de Receitas (Recargas)", `R$ ${summary.totalRecarregado.toFixed(2).replace('.', ',')}`, "Total injetado nos cartões"],
-        ["Total de Débitos (Consumo Bar/Food)", `R$ ${summary.totalDebito.toFixed(2).replace('.', ',')}`, "Total consumido nas barracas"],
-        ["Total de Devoluções (Estornos)", `R$ ${summary.totalEstorno.toFixed(2).replace('.', ',')}`, "Total devolvido no caixa"],
-        ["Saldo em Aberto (Cartões)", `R$ ${summary.saldoEmAberto.toFixed(2).replace('.', ',')}`, "Crédito remanescente"],
-        ["Total de Cartões Emitidos", `${summary.totalCartoes} cartões`, "Físicos e Digitais"]
-      ],
-      theme: 'grid',
-      headStyles: { fillColor: [29, 52, 97], textColor: [255, 255, 255] }
-    });
-
-    doc.save("LaMore_Balanco_Geral_BI.pdf");
-  }
+  const exportPayload = {
+    eventoNome,
+    dataInicio,
+    dataFim,
+    summary,
+    resumoDiario,
+    recebimentos,
+    vendasMestre,
+    vendasPorProduto,
+    vendasPorOperador,
+    cortesiasConsolidadas,
+  };
 
   const handleExportarPDF = () => {
-    if (aba === "cortesias") return exportarCortesiasPDF();
-    if (aba === "vendas") return exportarVendasPDF();
-    if (aba === "produtos") return exportarProdutosPDF();
-    if (aba === "operadores") return exportarOperadoresPDF();
-    if (aba === "recebimentos") return exportarRecebimentosPDF();
-    return exportarGeralPDF();
+    if (aba === "diario") return exportarDiaADiaPDF(exportPayload);
+    if (aba === "cortesias") return exportarCortesiasPDF(exportPayload);
+    if (aba === "vendas") return exportarVendasPDF(exportPayload);
+    if (aba === "produtos") return exportarProdutosPDF(exportPayload);
+    if (aba === "operadores") return exportarOperadoresPDF(exportPayload);
+    if (aba === "recebimentos") return exportarRecebimentosPDF(exportPayload);
+    return exportarGeralPDF(exportPayload);
   };
 
   const handleExportarXLSX = () => {
-    if (aba === "cortesias") return exportarCortesiasXLSX();
-    if (aba === "vendas") return exportarVendasXLSX();
-    if (aba === "produtos") return exportarProdutosXLSX();
-    if (aba === "operadores") return exportarOperadoresXLSX();
-    if (aba === "recebimentos") return exportarRecebimentosXLSX();
-    return exportarGeralXLSX();
+    if (aba === "diario") return exportarDiaADiaXLSX(exportPayload);
+    if (aba === "cortesias") return exportarCortesiasXLSX(exportPayload);
+    if (aba === "vendas") return exportarVendasXLSX(exportPayload);
+    if (aba === "produtos") return exportarProdutosXLSX(exportPayload);
+    if (aba === "operadores") return exportarOperadoresXLSX(exportPayload);
+    if (aba === "recebimentos") return exportarRecebimentosXLSX(exportPayload);
+    return exportarGeralXLSX(exportPayload);
   };
 
   const getNomeAbaAtual = () => {
     switch (aba) {
       case "bi": return { titulo: "Visão Geral de BI", desc: "Painel de indicadores gerenciais e balanço financeiro" };
+      case "diario": return { titulo: "Fechamento Dia a Dia", desc: "Movimento detalhado de cada dia do evento (recargas, meios de pagamento e consumos)" };
       case "vendas": return { titulo: "Vendas Gerais de Tabela", desc: "Extrato cronológico detalhado de todas as transações (incluindo itens/clientes/operadores desativados ou excluídos)" };
       case "produtos": return { titulo: "Relatório de Produtos", desc: "Ranking completo de vendas com produtos ativos, desativados, excluídos e histórico de valores" };
       case "operadores": return { titulo: "Relatório de Operadores", desc: "Movimentação consolidada por operador/usuário (ativos, desativados e excluídos)" };
-      case "recebimentos": return { titulo: "Relatório de Recebimentos", desc: "Distribuição das recargas por forma de pagamento" };
+      case "recebimentos": return { titulo: "Relatório de Recebimentos", desc: "Distribuição das recargas por forma de pagamento (consolidado e dia a dia)" };
       case "cortesias": return { titulo: "Cortesias por Pessoa", desc: "Consolidação de cortesias, recargas e consumo individual" };
       default: return { titulo: "Relatórios e BI", desc: "Dados consolidados do evento" };
     }
@@ -821,6 +254,16 @@ export default function MasterRelatoriosPage() {
               <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">Data Final</label>
               <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} className="bg-gray-50 border-2 border-gray-200 rounded-xl px-4 py-2 font-semibold text-gray-900 focus:outline-none focus:border-[#1D3461]"/>
             </div>
+            {(dataInicio || dataFim) && (
+              <button
+                type="button"
+                onClick={() => { setDataInicio(""); setDataFim(""); }}
+                className="mt-5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-3 py-2.5 rounded-xl cursor-pointer transition-all"
+                title="Mostrar todos os dias do evento"
+              >
+                ✕ Limpar Datas
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -834,6 +277,7 @@ export default function MasterRelatoriosPage() {
             </button>
             <button onClick={handleExportarXLSX} className="bg-green-600 text-white font-black text-sm px-5 py-3 rounded-xl hover:bg-green-700 transition-all flex items-center gap-2 shadow-sm cursor-pointer">
               <span>📊</span> {
+                aba === 'diario' ? 'Excel (Dia a Dia)' :
                 aba === 'cortesias' ? 'Excel (Cortesias)' :
                 aba === 'vendas' ? 'Excel (Vendas Gerais)' :
                 aba === 'produtos' ? 'Excel (Vendas Produtos)' :
@@ -844,6 +288,7 @@ export default function MasterRelatoriosPage() {
             </button>
             <button onClick={handleExportarPDF} className="bg-red-600 text-white font-black text-sm px-5 py-3 rounded-xl hover:bg-red-700 transition-all flex items-center gap-2 shadow-sm cursor-pointer">
               <span>📄</span> {
+                aba === 'diario' ? 'PDF (Dia a Dia)' :
                 aba === 'cortesias' ? 'PDF (Cortesias)' :
                 aba === 'vendas' ? 'PDF (Vendas Gerais)' :
                 aba === 'produtos' ? 'PDF (Produtos)' :
@@ -860,6 +305,7 @@ export default function MasterRelatoriosPage() {
       <div className="flex gap-2 mb-8 overflow-x-auto pb-2 scrollbar-hide">
         {[
           { id: "bi", label: "📈 Visão Geral de BI" },
+          { id: "diario", label: "📅 Dia a Dia" },
           { id: "vendas", label: "🧾 Vendas Gerais de Tabela" },
           { id: "produtos", label: "🍔 Produtos" },
           { id: "operadores", label: "👥 Operadores" },
@@ -877,6 +323,121 @@ export default function MasterRelatoriosPage() {
           </button>
         ))}
       </div>
+
+      {/* ABA: FECHAMENTO DIA A DIA */}
+      {aba === "diario" && (
+        <div className="bg-white rounded-3xl border-2 border-gray-100 shadow-sm overflow-hidden">
+          <div className="p-6 bg-[#1D3461] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-2xl font-black">Fechamento Dia a Dia do Evento</h3>
+              <p className="text-blue-200 text-sm font-semibold mt-0.5">
+                Compare exatamente quanto foi recarregado (por forma de pagamento) e consumido em cada dia
+              </p>
+            </div>
+            <span className="bg-white/20 text-white font-bold px-3 py-1 rounded-xl text-sm shrink-0">
+              {resumoDiario.length} {resumoDiario.length === 1 ? "dia" : "dias"}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="bg-gray-50 border-b-2 border-gray-100 text-gray-500 uppercase text-[11px] font-black">
+                  <th className="p-3.5">Data</th>
+                  <th className="p-3.5 text-center">Novos Cartões</th>
+                  <th className="p-3.5 text-center">Qtd Rec.</th>
+                  <th className="p-3.5 text-right">Total Recarregado</th>
+                  <th className="p-3.5 text-right">Pix</th>
+                  <th className="p-3.5 text-right">Débito</th>
+                  <th className="p-3.5 text-right">Crédito</th>
+                  <th className="p-3.5 text-right">Dinheiro</th>
+                  <th className="p-3.5 text-right">Total Consumido</th>
+                  <th className="p-3.5 text-right">Estornos</th>
+                  <th className="p-3.5 text-center">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {resumoDiario.length === 0 ? (
+                  <tr>
+                    <td colSpan={11} className="p-8 text-center text-gray-400 font-bold">
+                      Nenhuma movimentação encontrada para o período selecionado.
+                    </td>
+                  </tr>
+                ) : (
+                  <>
+                    {resumoDiario.map((d) => (
+                      <tr key={d.dataKey} className="hover:bg-blue-50/50 transition-colors">
+                        <td className="p-3.5 font-black text-[#1D3461] whitespace-nowrap">{d.data}</td>
+                        <td className="p-3.5 text-center font-bold text-gray-700">{d.novosCartoes}</td>
+                        <td className="p-3.5 text-center font-bold text-gray-700">{d.qtdRecargas}</td>
+                        <td className="p-3.5 text-right font-black text-emerald-700 whitespace-nowrap">
+                          R$ {d.totalRecarregado.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-semibold text-gray-700 whitespace-nowrap">
+                          R$ {(d.pix + (d.cartaoOnline || 0)).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-semibold text-gray-700 whitespace-nowrap">
+                          R$ {d.debito.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-semibold text-gray-700 whitespace-nowrap">
+                          R$ {d.credito.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-semibold text-gray-700 whitespace-nowrap">
+                          R$ {d.dinheiro.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-black text-blue-700 whitespace-nowrap">
+                          R$ {d.totalConsumido.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-bold text-red-600 whitespace-nowrap">
+                          R$ {d.totalEstornado.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <button
+                            onClick={() => {
+                              setDataInicio(d.dataKey);
+                              setDataFim(d.dataKey);
+                            }}
+                            className="bg-blue-50 hover:bg-[#1D3461] text-[#1D3461] hover:text-white font-bold text-xs px-2.5 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap"
+                          >
+                            🔍 Filtrar Dia
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-gray-100 font-black text-gray-900 border-t-2 border-gray-200">
+                      <td className="p-3.5">TOTAL</td>
+                      <td className="p-3.5 text-center">{resumoDiario.reduce((s, d) => s + d.novosCartoes, 0)}</td>
+                      <td className="p-3.5 text-center">{resumoDiario.reduce((s, d) => s + d.qtdRecargas, 0)}</td>
+                      <td className="p-3.5 text-right text-emerald-700 whitespace-nowrap">
+                        R$ {resumoDiario.reduce((s, d) => s + d.totalRecarregado, 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3.5 text-right whitespace-nowrap">
+                        R$ {resumoDiario.reduce((s, d) => s + d.pix + (d.cartaoOnline || 0), 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3.5 text-right whitespace-nowrap">
+                        R$ {resumoDiario.reduce((s, d) => s + d.debito, 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3.5 text-right whitespace-nowrap">
+                        R$ {resumoDiario.reduce((s, d) => s + d.credito, 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3.5 text-right whitespace-nowrap">
+                        R$ {resumoDiario.reduce((s, d) => s + d.dinheiro, 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3.5 text-right text-blue-700 whitespace-nowrap">
+                        R$ {resumoDiario.reduce((s, d) => s + d.totalConsumido, 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3.5 text-right text-red-600 whitespace-nowrap">
+                        R$ {resumoDiario.reduce((s, d) => s + d.totalEstornado, 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3.5"></td>
+                    </tr>
+                  </>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* ABA: CORTESIAS POR PESSOA */}
       {aba === "cortesias" && (
@@ -1400,6 +961,59 @@ export default function MasterRelatoriosPage() {
               </tbody>
             </table>
           </div>
+
+          {resumoDiario.length > 0 && (
+            <div className="border-t-4 border-gray-100">
+              <div className="p-5 bg-gray-50 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-lg font-black text-[#1D3461]">Recebimentos por Forma de Pagamento — Dia a Dia</h4>
+                  <p className="text-xs font-semibold text-gray-500">Detalhamento diário para conferência de maquininhas, Pix e dinheiro</p>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 uppercase text-[11px] font-black">
+                      <th className="p-3.5">Data</th>
+                      <th className="p-3.5 text-center">Qtd Recargas</th>
+                      <th className="p-3.5 text-right">Total do Dia</th>
+                      <th className="p-3.5 text-right">Pix</th>
+                      <th className="p-3.5 text-right">Débito</th>
+                      <th className="p-3.5 text-right">Crédito</th>
+                      <th className="p-3.5 text-right">Dinheiro</th>
+                      <th className="p-3.5 text-right">Cortesia</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {resumoDiario.map((d) => (
+                      <tr key={d.dataKey} className="hover:bg-blue-50/50 transition-colors">
+                        <td className="p-3.5 font-black text-[#1D3461]">{d.data}</td>
+                        <td className="p-3.5 text-center font-bold text-gray-700">{d.qtdRecargas}</td>
+                        <td className="p-3.5 text-right font-black text-emerald-700 whitespace-nowrap">
+                          R$ {d.totalRecarregado.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-semibold text-gray-700 whitespace-nowrap">
+                          R$ {(d.pix + (d.cartaoOnline || 0)).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-semibold text-gray-700 whitespace-nowrap">
+                          R$ {d.debito.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-semibold text-gray-700 whitespace-nowrap">
+                          R$ {d.credito.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-semibold text-gray-700 whitespace-nowrap">
+                          R$ {d.dinheiro.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3.5 text-right font-semibold text-purple-700 whitespace-nowrap">
+                          R$ {d.cortesia.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
